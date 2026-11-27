@@ -56,7 +56,7 @@ pub fn check_set_cpu_affinity(
         set_worker_section(suricata_string)?;
 
         set_management_set(suricata_string, suriconf)?;
-        let edited_max_cpu_usage_vec = suriconf
+        let mut edited_max_cpu_usage_vec = suriconf
             .max_cpu_usage_vec
             .get((RECYCLER_START + MANAGER_START) as usize..)
             .map(|v| v.to_vec())
@@ -64,7 +64,7 @@ pub fn check_set_cpu_affinity(
         set_interface_specific_section(
             suricata_string,
             suriconf,
-            edited_max_cpu_usage_vec,
+            &mut edited_max_cpu_usage_vec,
             datetime,
         )?;
     } else if cpu_affinity {
@@ -75,7 +75,7 @@ pub fn check_set_cpu_affinity(
         set_interface_specific_section(
             suricata_string,
             suriconf,
-            suriconf.max_cpu_usage_vec.clone(),
+            &mut suriconf.max_cpu_usage_vec.clone(),
             datetime,
         )?;
     } else if flow_threads {
@@ -261,7 +261,7 @@ pub fn get_af_packet(suricata_string: &mut Value) -> Result<&mut Sequence, Strin
 pub fn set_interface_specific_section(
     suricata_string: &mut Value,
     suriconf: &Suriconf,
-    workers: Vec<u64>,
+    workers: &mut Vec<u64>,
     datetime: &DateTime<Utc>,
 ) -> Result<(), String> {
     let worker_set = get_worker_cpu_set(suricata_string)?;
@@ -283,9 +283,11 @@ pub fn set_interface_specific_section(
         Value::String(suriconf.interface.clone()),
     );
 
-    let cpu_values = workers.iter().map(|c| Value::Number((*c).into())).collect();
+    let mut nic_script = NicScript::create(datetime);
+    shrink_cpu_set(suriconf, workers, get_ethtool(suriconf), &mut nic_script);
+    let cpus = workers.iter().map(|c| Value::Number((*c).into())).collect();
 
-    map.insert(Value::String("cpu".into()), Value::Sequence(cpu_values));
+    map.insert(Value::String("cpu".into()), Value::Sequence(cpus));
 
     map.insert(
         Value::String("mode".into()),
@@ -322,7 +324,7 @@ pub fn set_interface_specific_section(
 
     worker_set.push(interface_value);
 
-    set_interface_section(suricata_string, suriconf, workers, datetime);
+    set_interface_section(suricata_string, suriconf, workers.to_vec(), &mut nic_script);
     Ok(())
 }
 
@@ -346,48 +348,54 @@ pub fn set_management_set(suricata_string: &mut Value, suriconf: &Suriconf) -> R
     Ok(())
 }
 
-pub fn create_nic_bash_file(datetime: &DateTime<Utc>) -> File {
-    let mut nic = PathBuf::from("./tmp");
-    if !nic.exists() {
-        fs::create_dir_all(&nic).expect("Unable to create tmp directory.");
-    }
-
-    nic.push(format!(
-        "nic_setup{}.sh",
-        datetime.format("-%Y-%m-%d-%H:%M:%S")
-    ));
-    let mut nic_file = OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(nic)
-        .expect("Unable to create nic_setup.sh.");
-    writeln!(nic_file, "#!/bin/bash").expect("Unable to write to bash file.");
-    writeln!(nic_file, "set -e").expect("Unable to write to bash file.");
-    nic_file
+pub struct NicScript {
+    file: File,
 }
 
-fn run_command_and_write_it_down(cmd: &str, args: &[&str], nic_file: &mut File) -> Output {
-    let output = Command::new(cmd)
-        .args(args)
-        .output()
-        .expect("Failed to execute process.");
+impl NicScript {
+    pub fn create(datetime: &DateTime<Utc>) -> Self {
+        let mut nic = PathBuf::from("./tmp");
+        if !nic.exists() {
+            fs::create_dir_all(&nic).expect("Unable to create tmp directory.");
+        }
 
-    if !output.status.success() {
-        panic!("Process failed.");
+        nic.push(format!(
+            "nic_setup{}.sh",
+            datetime.format("-%Y-%m-%d-%H:%M:%S")
+        ));
+        let mut file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(nic)
+            .expect("Unable to create nic_setup.sh.");
+        writeln!(file, "#!/bin/bash").expect("Unable to write to bash file.");
+        writeln!(file, "set -e").expect("Unable to write to bash file.");
+        Self { file }
     }
 
-    let log_line = if cmd == "sudo" && args.get(1) == Some(&"-c") {
-        format!("{} sh -c '{}'", cmd, args[2..].join(" "))
-    } else {
-        format!("{} {}", cmd, args.join(" "))
-    };
+    fn run(&mut self, cmd: &str, args: &[&str]) -> Output {
+        let output = Command::new(cmd)
+            .args(args)
+            .output()
+            .expect("Failed to execute process.");
 
-    writeln!(nic_file, "{}", log_line).expect("Unable to write command for NIC to file.");
-    output
+        if !output.status.success() {
+            panic!("Process failed.");
+        }
+
+        let log_line = if cmd == "sudo" && args.get(1) == Some(&"-c") {
+            format!("{} sh -c '{}'", cmd, args[2..].join(" "))
+        } else {
+            format!("{} {}", cmd, args.join(" "))
+        };
+
+        writeln!(self.file, "{}", log_line).expect("Unable to write command for NIC to file.");
+        output
+    }
 }
 
-pub fn dpdk_tuning(interface: &str, threads: u64, nic_file: &mut File) {
+pub fn dpdk_tuning(interface: &str, threads: u64, nic_script: &mut NicScript) {
     // @TODO DPDK
     todo!()
 }
@@ -397,24 +405,16 @@ pub fn af_packet_tuning(
     threads: u64,
     ethtool: &str,
     ip: &str,
-    nic_file: &mut File,
+    nic_script: &mut NicScript,
 ) {
-    run_command_and_write_it_down(
-        "sudo",
-        &["sysctl", "-w", "net.core.rmem_max=268435456"],
-        nic_file,
-    );
-    run_command_and_write_it_down(
+    nic_script.run("sudo", &["sysctl", "-w", "net.core.rmem_max=268435456"]);
+    nic_script.run(
         "sudo",
         &["sysctl", "-w", "net.core.netdev_max_backlog=16384"],
-        nic_file,
     );
 
-    let mut output: Output = run_command_and_write_it_down(
-        "sudo",
-        &[format!("{ethtool}").as_str(), "-i", interface],
-        nic_file,
-    );
+    let mut output: Output =
+        nic_script.run("sudo", &[format!("{ethtool}").as_str(), "-i", interface]);
 
     let mut driver: Option<String> = None;
 
@@ -439,7 +439,7 @@ pub fn af_packet_tuning(
         }
     };
 
-    run_command_and_write_it_down(
+    nic_script.run(
         "sudo",
         &[
             format!("{ip}").as_str(),
@@ -448,9 +448,8 @@ pub fn af_packet_tuning(
             format!("{interface}").as_str(),
             "down",
         ],
-        nic_file,
     );
-    run_command_and_write_it_down(
+    nic_script.run(
         "sudo",
         &[
             format!("{ethtool}").as_str(),
@@ -458,9 +457,8 @@ pub fn af_packet_tuning(
             format!("{interface}").as_str(),
             "default",
         ],
-        nic_file,
     );
-    run_command_and_write_it_down(
+    nic_script.run(
         "sudo",
         &[
             format!("{ethtool}").as_str(),
@@ -469,9 +467,8 @@ pub fn af_packet_tuning(
             "combined",
             &threads.to_string(),
         ],
-        nic_file,
     );
-    run_command_and_write_it_down(
+    nic_script.run(
         "sudo",
         &[
             format!("{ethtool}").as_str(),
@@ -480,11 +477,10 @@ pub fn af_packet_tuning(
             "rxhash",
             "on",
         ],
-        nic_file,
     );
 
     if driver != "mlx5_core" {
-        run_command_and_write_it_down(
+        nic_script.run(
             "sudo",
             &[
                 format!("{ethtool}").as_str(),
@@ -493,11 +489,10 @@ pub fn af_packet_tuning(
                 "ntuple",
                 "on",
             ],
-            nic_file,
         );
     }
 
-    run_command_and_write_it_down(
+    nic_script.run(
         "sudo",
         &[
             format!("{ip}").as_str(),
@@ -506,17 +501,15 @@ pub fn af_packet_tuning(
             format!("{interface}").as_str(),
             "up",
         ],
-        nic_file,
     );
 
-    output = run_command_and_write_it_down(
+    output = nic_script.run(
         "sudo",
         &[
             format!("{ethtool}").as_str(),
             "-x",
             format!("{interface}").as_str(),
         ],
-        nic_file,
     );
 
     let mut found = false;
@@ -557,7 +550,7 @@ pub fn af_packet_tuning(
         }
     }
 
-    run_command_and_write_it_down(
+    nic_script.run(
         "sudo",
         &[
             format!("{ethtool}").as_str(),
@@ -568,9 +561,8 @@ pub fn af_packet_tuning(
             "equal",
             format!("{threads}").as_str(),
         ],
-        nic_file,
     );
-    run_command_and_write_it_down(
+    nic_script.run(
         "sudo",
         &[
             format!("{ethtool}").as_str(),
@@ -581,9 +573,8 @@ pub fn af_packet_tuning(
             "tx",
             "off",
         ],
-        nic_file,
     );
-    run_command_and_write_it_down(
+    nic_script.run(
         "sudo",
         &[
             format!("{ethtool}").as_str(),
@@ -596,14 +587,9 @@ pub fn af_packet_tuning(
             "rx-usecs",
             "125",
         ],
-        nic_file,
     );
 
-    output = run_command_and_write_it_down(
-        "sudo",
-        &[format!("{ethtool}").as_str(), "-g", interface],
-        nic_file,
-    );
+    output = nic_script.run("sudo", &[format!("{ethtool}").as_str(), "-g", interface]);
 
     let mut found = false;
     let mut rx_descriptors_max: Option<u64> = None;
@@ -633,7 +619,7 @@ pub fn af_packet_tuning(
         }
     };
 
-    run_command_and_write_it_down(
+    nic_script.run(
         "sudo",
         &[
             format!("{ethtool}").as_str(),
@@ -642,9 +628,8 @@ pub fn af_packet_tuning(
             "rx",
             format!("{rx_descriptors_max}").as_str(),
         ],
-        nic_file,
     );
-    run_command_and_write_it_down(
+    nic_script.run(
         "sudo",
         &[
             format!("{ethtool}").as_str(),
@@ -653,13 +638,12 @@ pub fn af_packet_tuning(
             "hfunc",
             "toeplitz",
         ],
-        nic_file,
     );
 
     let protos = ["tcp4", "udp4", "tcp6", "udp6"];
 
     for proto in protos {
-        run_command_and_write_it_down(
+        nic_script.run(
             "sudo",
             &[
                 format!("{ethtool}").as_str(),
@@ -669,17 +653,12 @@ pub fn af_packet_tuning(
                 proto,
                 "sdfn",
             ],
-            nic_file,
         );
     }
 }
 
-pub fn set_rss(interface: &str, threads: u64, ethtool: &str, nic_file: &mut File) -> u64 {
-    let ethtool_l = run_command_and_write_it_down(
-        "sudo",
-        &[format!("{ethtool}").as_str(), "-l", interface],
-        nic_file,
-    );
+pub fn set_rss(interface: &str, threads: u64, ethtool: &str, nic_script: &mut NicScript) -> u64 {
+    let ethtool_l = nic_script.run("sudo", &[format!("{ethtool}").as_str(), "-l", interface]);
 
     let mut found = false;
     let mut combined_max: Option<u64> = None;
@@ -717,11 +696,10 @@ pub fn set_rss(interface: &str, threads: u64, ethtool: &str, nic_file: &mut File
     }
 }
 
-pub fn set_hard_irq(interface: &str, cpus: &Vec<u64>, nic_file: &mut File) {
-    let irqs = run_command_and_write_it_down(
+pub fn set_hard_irq(interface: &str, cpus: &Vec<u64>, nic_script: &mut NicScript) {
+    let irqs = nic_script.run(
         "ls",
         &[format!("/sys/class/net/{interface}/device/msi_irqs/").as_str()],
-        nic_file,
     );
 
     if !irqs.status.success() {
@@ -736,29 +714,28 @@ pub fn set_hard_irq(interface: &str, cpus: &Vec<u64>, nic_file: &mut File) {
     irqs.sort();
 
     for (cpu, irq) in cpus.iter().zip(irqs.iter()) {
-        run_command_and_write_it_down(
+        nic_script.run(
             "sudo",
             &[
                 "sh",
                 "-c",
                 format!("echo {} > /proc/irq/{irq}/smp_affinity_list", cpu).as_str(),
             ],
-            nic_file,
         );
     }
-    run_command_and_write_it_down("sudo", &["sh", "-c", format!("for RX_QUEUE in /sys/class/net/{interface}/queues/rx-*; do echo 0 > $RX_QUEUE/rps_cpus; done").as_str()], nic_file);
+    nic_script.run("sudo", &["sh", "-c", format!("for RX_QUEUE in /sys/class/net/{interface}/queues/rx-*; do echo 0 > $RX_QUEUE/rps_cpus; done").as_str()]);
 }
 
-pub fn disable_irqbalance(nic_file: &mut File) {
-    run_command_and_write_it_down("sudo", &["systemctl", "stop", "irqbalance"], nic_file);
+pub fn disable_irqbalance(nic_script: &mut NicScript) {
+    nic_script.run("sudo", &["systemctl", "stop", "irqbalance"]);
 }
 
-pub fn disable_offloading(interface: &str, ethtool: &str, nic_file: &mut File) {
+pub fn disable_offloading(interface: &str, ethtool: &str, nic_script: &mut NicScript) {
     let offloads = [
         "rx", "tx", "tso", "gro", "lro", "tx", "sg", "txvlan", "rxvlan",
     ];
     for offload in offloads {
-        run_command_and_write_it_down(
+        nic_script.run(
             "sudo",
             &[
                 format!("{ethtool}").as_str(),
@@ -767,27 +744,24 @@ pub fn disable_offloading(interface: &str, ethtool: &str, nic_file: &mut File) {
                 offload,
                 "off",
             ],
-            nic_file,
         );
     }
 }
 
-pub fn create_nic_ethtool<'a>(suriconf: &'a Suriconf, datetime: &DateTime<Utc>) -> (File, &'a str) {
-    let nic_file = create_nic_bash_file(datetime);
-    let ethtool = suriconf
+fn get_ethtool(suriconf: &Suriconf) -> &str {
+    suriconf
         .ethtool_bin
         .to_str()
-        .expect("Unable to transform path to Ethtool to str.");
-    (nic_file, ethtool)
+        .expect("Unable to transform path to Ethtool to str.")
 }
 
 pub fn shrink_cpu_set(
     suriconf: &Suriconf,
     cpus: &mut Vec<u64>,
     ethtool: &str,
-    nic_file: &mut File,
+    nic_script: &mut NicScript,
 ) {
-    let shrink = set_rss(&suriconf.interface, cpus.len() as u64, ethtool, nic_file);
+    let shrink = set_rss(&suriconf.interface, cpus.len() as u64, ethtool, nic_script);
     if shrink != 0 {
         // remove cpus to match RSS queues
         cpus.drain(0..shrink as usize);
@@ -797,8 +771,8 @@ pub fn shrink_cpu_set(
 pub fn set_interface_section(
     suricata_string: &mut Value,
     suriconf: &Suriconf,
-    mut cpus: Vec<u64>,
-    datetime: &DateTime<Utc>,
+    cpus: Vec<u64>,
+    nic_script: &mut NicScript,
 ) {
     let mut found = false;
     let cpu_affinity = suriconf.modules.contains(&Modules::CpuAffinity);
@@ -806,11 +780,10 @@ pub fn set_interface_section(
     match suriconf.capture_mode {
         CaptureMode::AF_PACKET => {
             if cpu_affinity {
-                let (mut nic_file, ethtool) = create_nic_ethtool(suriconf, datetime);
-                shrink_cpu_set(suriconf, &mut cpus, ethtool, &mut nic_file);
-                disable_offloading(&suriconf.interface, ethtool, &mut nic_file);
+                let ethtool = get_ethtool(suriconf);
+                disable_offloading(&suriconf.interface, ethtool, nic_script);
 
-                disable_irqbalance(&mut nic_file);
+                disable_irqbalance(nic_script);
                 let ip = suriconf
                     .ip_bin
                     .to_str()
@@ -820,9 +793,9 @@ pub fn set_interface_section(
                     cpus.len() as u64,
                     ethtool,
                     ip,
-                    &mut nic_file,
+                    nic_script,
                 );
-                set_hard_irq(&suriconf.interface, &cpus, &mut nic_file);
+                set_hard_irq(&suriconf.interface, &cpus, nic_script);
             }
 
             if suricata_string.get("af-packet").is_none() {
@@ -995,9 +968,7 @@ pub fn set_interface_section(
         }
         CaptureMode::DPDK => {
             if cpu_affinity {
-                let (mut nic_file, ethtool) = create_nic_ethtool(suriconf, datetime);
-                shrink_cpu_set(suriconf, &mut cpus, ethtool, &mut nic_file);
-                disable_offloading(&suriconf.interface, ethtool, &mut nic_file);
+                disable_offloading(&suriconf.interface, get_ethtool(suriconf), nic_script);
                 panic!("DPDK not implemented")
             }
         }
