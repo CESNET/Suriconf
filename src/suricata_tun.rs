@@ -214,9 +214,20 @@ pub fn set_management_section(suricata_string: &mut Value) -> Result<(), String>
 }
 
 pub fn get_cpu_affinity(suricata_string: &mut Value) -> Result<&mut Value, String> {
-    suricata_string
+    let threading = suricata_string
         .get_mut("threading")
         .ok_or("Unable to get threading section.")?
+        .as_mapping_mut()
+        .ok_or("Threading section is not a mapping.")?;
+
+    if !threading.contains_key("cpu-affinity") {
+        threading.insert(
+            Value::String("cpu-affinity".to_string()),
+            Value::Mapping(Mapping::new()),
+        );
+    }
+
+    threading
         .get_mut("cpu-affinity")
         .ok_or("Unable to get cpu-affinity section.".to_string())
 }
