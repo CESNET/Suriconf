@@ -168,6 +168,10 @@ pub fn execute_suricata<'a>(
                 recv(emergency_ticks) -> _ => {
                     if check_emergency(&logs.stats) {
                         let mut sys = sys.lock().expect("Unable to lock SystemVar.");
+                        if sys.threads.is_empty() {
+                            get_cpu_usage(&mut sys);
+                        }
+                        get_cores_with_threads(suri_pid, &mut sys);
                         emergency_check_memcap(logs, suriconf.max_memory_usage, get_workers(&mut sys));
                         suricata_again = SuricataAgain::RunAgain;
                         kill_suricata(&mut child);
