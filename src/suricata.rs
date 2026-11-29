@@ -332,9 +332,11 @@ pub fn get_workers(sys: &mut SystemVar) -> u64 {
     let mut workers: u64 = 0;
 
     for thread in &sys.threads {
-        if thread.name.iter().any(|name| name.starts_with("W")) {
-            workers += 1;
-        }
+        workers += thread
+            .name
+            .iter()
+            .filter(|name| name.starts_with("W#"))
+            .count() as u64;
     }
     workers
 }

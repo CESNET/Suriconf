@@ -154,20 +154,24 @@ pub trait Module {
         for thread in threads {
             let my_thread: Thread =
                 serde_json::from_value(thread.clone()).expect("Unable to deserialize");
-            if my_thread.name.iter().any(|name| name.starts_with("W")) {
-                workers += 1.0;
-            }
+            workers += my_thread
+                .name
+                .iter()
+                .filter(|name| name.starts_with("W#"))
+                .count() as f64;
         }
         workers
     }
 
     fn get_new_workers(&self, answers: &Vec<Answer<'_>>) -> f64 {
-        answers
+        match answers
             .iter()
             .find(|a| a.key == &Keys::wrk_cpu_set)
-            .and_then(|d| d.value.as_array())
-            .expect("wrk_cpu_set is not an array")
-            .len() as f64
+            .and_then(|a| a.value.as_array())
+        {
+            Some(cpus) => cpus.len() as f64,
+            None => self.get_workers(answers),
+        }
     }
 
     fn free_memcap(
