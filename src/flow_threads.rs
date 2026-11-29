@@ -38,7 +38,6 @@ impl Module for FlowThreadsModule {
             Keys::flow_rc_recycled,
             Keys::threads_stat,
             Keys::flow_mgr_full_hash_pass,
-            Keys::wrk_cpu_set,
         ];
 
         let questions: HashMap<Keys, Value> = keys.into_iter().map(|k| (k, Value::Null)).collect();
