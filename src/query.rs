@@ -209,7 +209,10 @@ impl Resources {
         ));
 
         let mut suricata_result = yaml::json_to_yaml(jsons.suricata);
-        yaml::fix_interface_cpu_set(&mut suricata_result);
+
+        if self.suriconf_struct.modules.contains(&Modules::CpuAffinity) {
+            yaml::fix_interface_cpu_set(&mut suricata_result);
+        }
 
         match yaml::close_yaml(&suricata_result, &suricata_result_path) {
             Err(e) => {
@@ -253,7 +256,7 @@ impl Resources {
                         .get_mut(question)
                         .expect("Unable to find value.");
                     if let Value::Null = question_part.value {
-                        let file_path = if question_part.file_path.as_str().contains("var_index") {
+                        if question_part.file_path.contains("var_index") {
                             let index = self
                                 .json_var
                                 .var_index
@@ -261,13 +264,16 @@ impl Resources {
                                 .expect("Unable to find var_index.")
                                 .as_str()
                                 .expect("Unable to transform var_index into str.");
-                            question_part.file_path =
-                                question_part.file_path.replace("var_index", index);
-                            question_part.file_path.as_str()
+                            if index != "None" {
+                                question_part.file_path =
+                                    question_part.file_path.replace("var_index", index);
+                                question_part.value =
+                                    jsons.get_answer(&table.file_name, &question_part.file_path);
+                            }
                         } else {
-                            question_part.file_path.as_str()
-                        };
-                        question_part.value = jsons.get_answer(&table.file_name, file_path);
+                            question_part.value =
+                                jsons.get_answer(&table.file_name, &question_part.file_path);
+                        }
                     }
                     break;
                 }
@@ -328,21 +334,17 @@ impl Resources {
             .expect("Unable to find Suricata table.");
         for question in &suricata_table.questions {
             if matches!(question.0, Keys::flow_managers | Keys::flow_recyclers) {
-                change_management_count += question
-                    .1
-                    .value
-                    .as_u64()
-                    .expect("Unable to get recycler or manager count as u64.")
+                if let Some(count) = question.1.value.as_u64() {
+                    change_management_count += count;
+                }
             }
             if *question.0 == Keys::wrk_cpu_set {
-                wrk_cpu_set = question
-                    .1
-                    .value
-                    .as_array()
-                    .expect("Unable to get wrk_cpu_set.")
-                    .iter()
-                    .map(|a| a.as_u64().expect("Expected u64"))
-                    .collect();
+                if let Some(cpus) = question.1.value.as_array() {
+                    wrk_cpu_set = cpus
+                        .iter()
+                        .map(|a| a.as_u64().expect("Expected u64"))
+                        .collect();
+                }
             }
 
             if question.1.changed {
@@ -351,7 +353,13 @@ impl Resources {
                 *change = question.1.value.clone();
             }
         }
-        self.change_management_cpu_set(&mut jsons.suricata, change_management_count, wrk_cpu_set);
+        if self.suriconf_struct.modules.contains(&Modules::FlowThreads) {
+            self.change_management_cpu_set(
+                &mut jsons.suricata,
+                change_management_count,
+                wrk_cpu_set,
+            );
+        }
         self.disable_preconfiguration_logging(&mut jsons.suricata);
     }
 

@@ -96,16 +96,23 @@ pub fn check_set_cpu_affinity(
             serde_json::Value::String(worker_interface_index.to_string()),
         );
 
-        let af_packet_interface_index = get_af_packet(suricata_string)?
-            .iter()
-            .position(|v| v["interface"] == suriconf.interface.as_str())
-            .ok_or("Unable to find interface.")?;
-        // @TODO DPDK
-        // let dpdk_interface_index =
+        if suriconf.capture_mode == CaptureMode::AF_PACKET {
+            let af_packet_interface_index = get_af_packet(suricata_string)?
+                .iter()
+                .position(|v| v["interface"] == suriconf.interface.as_str())
+                .ok_or("Unable to find interface.")?;
 
+            json_var.var_index.insert(
+                Keys::af_packet_interface_threads,
+                serde_json::Value::String(af_packet_interface_index.to_string()),
+            );
+        } else if suriconf.capture_mode == CaptureMode::DPDK {
+            // @ DPDK
+        }
+    } else {
         json_var.var_index.insert(
-            Keys::af_packet_interface_threads,
-            serde_json::Value::String(af_packet_interface_index.to_string()),
+            Keys::wrk_cpu_set,
+            serde_json::Value::String("None".to_string()),
         );
     }
     Ok(())

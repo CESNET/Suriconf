@@ -65,7 +65,7 @@ impl Modules {
     }
 }
 
-#[derive(Debug, Clone, ValueEnum, Default)]
+#[derive(Debug, Clone, ValueEnum, Default, PartialEq)]
 pub enum CaptureMode {
     DPDK,
     #[default]
