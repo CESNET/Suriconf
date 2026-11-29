@@ -774,7 +774,7 @@ impl CpuAffinityModule {
         numa_node_cpus
             .trim()
             .split(',')
-            .map(|x| x.parse().expect("Failed to parse number."))
+            .flat_map(|x| yaml::expand_cpu_range(x).expect("Unable to parse NUMA node cpulist."))
             .collect()
     }
 
