@@ -72,23 +72,28 @@ impl Module for CpuAffinityModule {
         }
         let new_workers =
             (all_packets / (average_packets_for_percent_cpu_usage * CPU_USAGE)).ceil() as u64;
-        let new_wrk_cpu_set = Value::Array(
-            self.set_new_cpu_set(answers, new_workers)
-                .iter()
-                .map(|a| Value::Number(Number::from(*a)))
-                .collect(),
-        );
-        *self
-            .questions
-            .get_mut(&Keys::wrk_cpu_set)
-            .expect("Unable to get wrk_cpu_set from intern table.") = new_wrk_cpu_set;
+        let mut new_workers_cpu_set = self.set_new_cpu_set(answers, new_workers);
 
         let datetime = self.get_datetime_stat(answers);
         let mut nic_script = NicScript::create(&datetime);
 
         suricata_tun::disable_irqbalance(&mut nic_script);
         self.module_disable_offloading(answers, &mut nic_script);
-        self.module_set_rss(answers, &mut nic_script);
+
+        let shrink =
+            self.module_set_rss(answers, new_workers_cpu_set.len() as u64, &mut nic_script);
+        new_workers_cpu_set.truncate(new_workers_cpu_set.len() - shrink as usize);
+
+        *self
+            .questions
+            .get_mut(&Keys::wrk_cpu_set)
+            .expect("Unable to get wrk_cpu_set from intern table.") = Value::Array(
+            new_workers_cpu_set
+                .iter()
+                .map(|a| Value::Number(Number::from(*a)))
+                .collect(),
+        );
+
         self.module_af_packet_tuning(answers, &mut nic_script);
         self.set_af_packet_threads();
         self.module_set_hard_irq(answers, &mut nic_script);
@@ -781,11 +786,15 @@ impl CpuAffinityModule {
         suricata_tun::af_packet_tuning(interface, wrk_cpu_set_len, ethtool, ip, nic_script);
     }
 
-    fn module_set_rss(&self, answers: &Vec<Answer<'_>>, nic_script: &mut NicScript) {
+    fn module_set_rss(
+        &self,
+        answers: &Vec<Answer<'_>>,
+        threads: u64,
+        nic_script: &mut NicScript,
+    ) -> u64 {
         let interface = self.get_interface_stat(answers);
         let ethtool = self.get_ethtool_stat(answers);
-        let wrk_cpu_set_len = self.get_wrk_cpu_set().len() as u64;
-        _ = suricata_tun::set_rss(interface, wrk_cpu_set_len, ethtool, nic_script);
+        suricata_tun::set_rss(interface, threads, ethtool, nic_script)
     }
 
     fn module_set_hard_irq(&self, answers: &Vec<Answer<'_>>, nic_script: &mut NicScript) {
