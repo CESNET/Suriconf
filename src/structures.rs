@@ -266,6 +266,7 @@ pub enum Keys {
     ip,
     ethtool_stat,
     af_packet_interface_threads,
+    dpdk_interface_threads,
 }
 
 impl Keys {
@@ -370,6 +371,7 @@ impl Keys {
             "ip" => Keys::ip,
             "ethtool_stat" => Keys::ethtool_stat,
             "af_packet_interface_threads" => Keys::af_packet_interface_threads,
+            "dpdk_interface_threads" => Keys::dpdk_interface_threads,
             _ => panic!("Unable to convert key string slice."),
         }
     }

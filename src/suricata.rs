@@ -221,7 +221,7 @@ pub fn get_capture_mode(suriconf: &Suriconf, vec_of_sur_cmd: &mut Vec<String>) {
             format!("--af-packet={}", suriconf.interface)
         }
         CaptureMode::DPDK => {
-            panic!("NOT IMPLEMENTED")
+            format!("--dpdk={}", suriconf.interface)
         }
     });
 }

@@ -100,14 +100,22 @@ pub fn check_set_cpu_affinity(
             let af_packet_interface_index = get_af_packet(suricata_string)?
                 .iter()
                 .position(|v| v["interface"] == suriconf.interface.as_str())
-                .ok_or("Unable to find interface.")?;
+                .ok_or(format!("Unable to find interface: {}.", suriconf.interface))?;
 
             json_var.var_index.insert(
                 Keys::af_packet_interface_threads,
                 serde_json::Value::String(af_packet_interface_index.to_string()),
             );
         } else if suriconf.capture_mode == CaptureMode::DPDK {
-            // @ DPDK
+            let dpdk_interface_index = get_dpdk(suricata_string)?
+                .iter()
+                .position(|v| v["interface"] == suriconf.interface.as_str())
+                .ok_or(format!("Unable to find interface: {}.", suriconf.interface))?;
+
+            json_var.var_index.insert(
+                Keys::dpdk_interface_threads,
+                serde_json::Value::String(dpdk_interface_index.to_string()),
+            );
         }
     } else {
         json_var.var_index.insert(
@@ -263,7 +271,15 @@ pub fn get_af_packet(suricata_string: &mut Value) -> Result<&mut Sequence, Strin
         .ok_or("Unable to get af-packet section as sequence.".to_string())
 }
 
-// pub fn get_dpdk() ->
+pub fn get_dpdk(suricata_string: &mut Value) -> Result<&mut Sequence, String> {
+    suricata_string
+        .get_mut("dpdk")
+        .ok_or("Unable to get dpdk section.")?
+        .get_mut("interfaces")
+        .ok_or("Unable to get dpdk interfaces section.")?
+        .as_sequence_mut()
+        .ok_or("Unable to get dpdk interfaces section as sequence.".to_string())
+}
 
 pub fn set_interface_specific_section(
     suricata_string: &mut Value,

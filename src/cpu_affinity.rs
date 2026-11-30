@@ -43,6 +43,7 @@ impl Module for CpuAffinityModule {
             Keys::flow_managers,
             Keys::flow_recyclers,
             Keys::af_packet_interface_threads,
+            Keys::dpdk_interface_threads,
             Keys::datetime,
             Keys::ip,
         ];
