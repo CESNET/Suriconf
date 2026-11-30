@@ -707,39 +707,53 @@ fn parse_cpu_list(items: &[String]) -> Result<Vec<u64>, String> {
 }
 
 pub fn expand_cpu_range(s: &str) -> Result<Vec<u64>, String> {
-    let system_cpus = num_cpus::get();
     let s = s.trim();
-    match s.split_once('-') {
-        Some((start, end)) => {
-            let start: u64 = start
-                .trim()
-                .parse()
-                .map_err(|_| format!("Invalid CPU {}.", start))?;
-            let end: u64 = end
-                .trim()
-                .parse()
-                .map_err(|_| format!("Invalid CPU {}.", end))?;
-            if start <= end {
-                if (end as usize) < system_cpus {
-                    Ok((start..=end).collect())
-                } else {
-                    Err(format!("CPU {} is not available.", end))
-                }
-            } else {
-                Err(format!(
-                    "Invalid CPU range '{}-{}', start must not be greater than end.",
-                    start, end
-                ))
-            }
-        }
+    if s == "all" {
+        return online_cpus();
+    }
+
+    let (start, end) = parse_cpu_range(s)?;
+    if (end as usize) < num_cpus::get() {
+        Ok((start..=end).collect())
+    } else {
+        Err(format!("CPU {} is not available.", end))
+    }
+}
+
+fn online_cpus() -> Result<Vec<u64>, String> {
+    let online = fs::read_to_string("/sys/devices/system/cpu/online")
+        .map_err(|e| format!("Unable to read online CPUs: {e}."))?;
+
+    let mut cpus = Vec::new();
+    for item in online.trim().split(',') {
+        let (start, end) = parse_cpu_range(item)?;
+        cpus.extend(start..=end);
+    }
+    Ok(cpus)
+}
+
+fn parse_cpu_range(s: &str) -> Result<(u64, u64), String> {
+    let parse = |cpu: &str| {
+        cpu.trim()
+            .parse::<u64>()
+            .map_err(|_| format!("Invalid CPU {}.", cpu))
+    };
+
+    let (start, end) = match s.split_once('-') {
+        Some((start, end)) => (parse(start)?, parse(end)?),
         None => {
-            let cpu: u64 = s.parse().map_err(|_| format!("Invalid CPU {}.", s))?;
-            if (cpu as usize) < system_cpus {
-                Ok(vec![cpu])
-            } else {
-                Err(format!("CPU {} is not available.", cpu))
-            }
+            let cpu = parse(s)?;
+            (cpu, cpu)
         }
+    };
+
+    if start <= end {
+        Ok((start, end))
+    } else {
+        Err(format!(
+            "Invalid CPU range '{}-{}', start must not be greater than end.",
+            start, end
+        ))
     }
 }
 
