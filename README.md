@@ -104,6 +104,8 @@ The `variables` section defines runtime and hardware settings.
 | `max_memory_usage`   | Maximum memory usage limit for Suricata configuration. |
 | `max_cpu_usage_vec`  | Logical cores for Suricata configuration.              |
 
+`max_cpu_usage_vec` accepts single cores, ranges and the `all` keyword (every online logical core), for example `[0, 2-4]` or `[all]`. Duplicates are ignored and the order is kept, so `[4, all]` puts core 4 first.
+
 **CPU allocation**
 - **Management threads** (when `flow_threads` module enabled): taken from `max_cpu_usage_vec` vector.
 - **Worker threads** (when `cpu_affinity` module enabled): assigned from remaining cores, limited by RX RSS queue count (fewer queues = fewer cores used).
