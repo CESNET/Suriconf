@@ -9,14 +9,14 @@ This file represents a CPU affinity module.
 use crate::json::CpuThread;
 use crate::module::Module;
 use crate::structures::{Analysis, Answer, Change, Keys};
+use crate::suricata_tun::{self, NicScript};
+use crate::yaml;
 use crate::{CPU_MULTIPLIER, CPU_USAGE};
-use crate::{suricata_tun, yaml};
 use chrono::{DateTime, Utc};
 use itertools::izip;
 use serde_json::{Number, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::fs::File;
 use std::process::Command;
 
 #[derive(Debug)]
@@ -72,26 +72,31 @@ impl Module for CpuAffinityModule {
         }
         let new_workers =
             (all_packets / (average_packets_for_percent_cpu_usage * CPU_USAGE)).ceil() as u64;
-        let new_wrk_cpu_set = Value::Array(
-            self.set_new_cpu_set(answers, new_workers)
+        let mut new_workers_cpu_set = self.set_new_cpu_set(answers, new_workers);
+
+        let datetime = self.get_datetime_stat(answers);
+        let mut nic_script = NicScript::create(&datetime);
+
+        suricata_tun::disable_irqbalance(&mut nic_script);
+        self.module_disable_offloading(answers, &mut nic_script);
+
+        let shrink =
+            self.module_set_rss(answers, new_workers_cpu_set.len() as u64, &mut nic_script);
+        new_workers_cpu_set.truncate(new_workers_cpu_set.len() - shrink as usize);
+
+        *self
+            .questions
+            .get_mut(&Keys::wrk_cpu_set)
+            .expect("Unable to get wrk_cpu_set from intern table.") = Value::Array(
+            new_workers_cpu_set
                 .iter()
                 .map(|a| Value::Number(Number::from(*a)))
                 .collect(),
         );
-        *self
-            .questions
-            .get_mut(&Keys::wrk_cpu_set)
-            .expect("Unable to get wrk_cpu_set from intern table.") = new_wrk_cpu_set;
 
-        let datetime = self.get_datetime_stat(answers);
-        let mut nic_file = suricata_tun::create_nic_bash_file(&datetime);
-
-        suricata_tun::disable_irqbalance(&mut nic_file);
-        self.module_disable_offloading(answers, &mut nic_file);
-        self.module_set_rss(answers, &mut nic_file);
-        self.module_af_packet_tuning(answers, &mut nic_file);
+        self.module_af_packet_tuning(answers, &mut nic_script);
         self.set_af_packet_threads();
-        self.module_set_hard_irq(answers, &mut nic_file);
+        self.module_set_hard_irq(answers, &mut nic_script);
 
         Change::collect_changes(&self.questions)
     }
@@ -769,34 +774,38 @@ impl CpuAffinityModule {
         numa_node_cpus
             .trim()
             .split(',')
-            .map(|x| x.parse().expect("Failed to parse number."))
+            .flat_map(|x| yaml::expand_cpu_range(x).expect("Unable to parse NUMA node cpulist."))
             .collect()
     }
 
-    fn module_af_packet_tuning(&self, answers: &Vec<Answer<'_>>, nic_file: &mut File) {
+    fn module_af_packet_tuning(&self, answers: &Vec<Answer<'_>>, nic_script: &mut NicScript) {
         let interface = self.get_interface_stat(answers);
         let ethtool = self.get_ethtool_stat(answers);
         let ip = self.get_ip_stat(answers);
         let wrk_cpu_set_len = self.get_wrk_cpu_set().len() as u64;
-        suricata_tun::af_packet_tuning(interface, wrk_cpu_set_len, ethtool, ip, nic_file);
+        suricata_tun::af_packet_tuning(interface, wrk_cpu_set_len, ethtool, ip, nic_script);
     }
 
-    fn module_set_rss(&self, answers: &Vec<Answer<'_>>, nic_file: &mut File) {
+    fn module_set_rss(
+        &self,
+        answers: &Vec<Answer<'_>>,
+        threads: u64,
+        nic_script: &mut NicScript,
+    ) -> u64 {
         let interface = self.get_interface_stat(answers);
         let ethtool = self.get_ethtool_stat(answers);
-        let wrk_cpu_set_len = self.get_wrk_cpu_set().len() as u64;
-        _ = suricata_tun::set_rss(interface, wrk_cpu_set_len, ethtool, nic_file);
+        suricata_tun::set_rss(interface, threads, ethtool, nic_script)
     }
 
-    fn module_set_hard_irq(&self, answers: &Vec<Answer<'_>>, nic_file: &mut File) {
+    fn module_set_hard_irq(&self, answers: &Vec<Answer<'_>>, nic_script: &mut NicScript) {
         let interface = self.get_interface_stat(answers);
         let wrk_cpu_set = self.get_wrk_cpu_set();
-        suricata_tun::set_hard_irq(interface, &wrk_cpu_set, nic_file);
+        suricata_tun::set_hard_irq(interface, &wrk_cpu_set, nic_script);
     }
 
-    fn module_disable_offloading(&self, answers: &Vec<Answer<'_>>, nic_file: &mut File) {
+    fn module_disable_offloading(&self, answers: &Vec<Answer<'_>>, nic_script: &mut NicScript) {
         let interface = self.get_interface_stat(answers);
         let ethtool = self.get_ethtool_stat(answers);
-        suricata_tun::disable_offloading(interface, ethtool, nic_file);
+        suricata_tun::disable_offloading(interface, ethtool, nic_script);
     }
 }

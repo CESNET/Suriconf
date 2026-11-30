@@ -242,7 +242,7 @@ impl Preconfiguration {
                         return Err(Box::from("Unable to parse memcap_pressure."));
                     }
 
-                    if let None = self.find_memcap_pressure(&value) {
+                    if let None = self.find_memcap_pressure_max(&value) {
                         return Err(Box::from("Unable to parse memcap_pressure_max."));
                     }
 

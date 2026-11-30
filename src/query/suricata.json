@@ -73,7 +73,7 @@
       "path_to_value": "/flow-timeouts/default/emergency-established"
     },
     "flow_timeouts_def_em_closed": {
-      "path_to_value": "/flow-timeouts/default/emergency-established"
+      "path_to_value": "/flow-timeouts/default/emergency-closed"
     },
     "flow_timeouts_def_em_bypass": {
       "path_to_value": "/flow-timeouts/default/emergency-bypassed"
@@ -97,7 +97,7 @@
       "path_to_value": "/flow-timeouts/tcp/emergency-established"
     },
     "flow_timeouts_tcp_em_closed": {
-      "path_to_value": "/flow-timeouts/tcp/emergency-established"
+      "path_to_value": "/flow-timeouts/tcp/emergency-closed"
     },
     "flow_timeouts_tcp_em_bypass": {
       "path_to_value": "/flow-timeouts/tcp/emergency-bypassed"

@@ -168,6 +168,10 @@ pub fn execute_suricata<'a>(
                 recv(emergency_ticks) -> _ => {
                     if check_emergency(&logs.stats) {
                         let mut sys = sys.lock().expect("Unable to lock SystemVar.");
+                        if sys.threads.is_empty() {
+                            get_cpu_usage(&mut sys);
+                        }
+                        get_cores_with_threads(suri_pid, &mut sys);
                         emergency_check_memcap(logs, suriconf.max_memory_usage, get_workers(&mut sys));
                         suricata_again = SuricataAgain::RunAgain;
                         kill_suricata(&mut child);
@@ -328,9 +332,11 @@ pub fn get_workers(sys: &mut SystemVar) -> u64 {
     let mut workers: u64 = 0;
 
     for thread in &sys.threads {
-        if thread.name.iter().any(|name| name.starts_with("W")) {
-            workers += 1;
-        }
+        workers += thread
+            .name
+            .iter()
+            .filter(|name| name.starts_with("W#"))
+            .count() as u64;
     }
     workers
 }

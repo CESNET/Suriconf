@@ -67,14 +67,6 @@ fn main() -> Result<()> {
             .context("Failed to disable Suricata logging.")?;
     }
 
-    let mut json_var: JsonVar = Default::default();
-
-    let system_time = SystemTime::now();
-    let datetime: DateTime<Utc> = system_time.into();
-    suricata_tun::check_set_cpu_affinity(&mut suricata_string, &suriconf, &mut json_var, &datetime)
-        .map_err(anyhow::Error::msg)
-        .context("Failed to set CPU affinity in the Suricata config.")?;
-
     suriconf
         .find_suricata_executable_file()
         .map_err(anyhow::Error::msg)
@@ -89,6 +81,14 @@ fn main() -> Result<()> {
         .find_ip_executable_file()
         .map_err(anyhow::Error::msg)
         .context("Ip executable not found.")?;
+
+    let mut json_var: JsonVar = Default::default();
+
+    let system_time = SystemTime::now();
+    let datetime: DateTime<Utc> = system_time.into();
+    suricata_tun::check_set_cpu_affinity(&mut suricata_string, &suriconf, &mut json_var, &datetime)
+        .map_err(anyhow::Error::msg)
+        .context("Failed to set CPU affinity in the Suricata config.")?;
 
     suriconf
         .check_read_write_for_log_dir()
