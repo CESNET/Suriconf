@@ -7,7 +7,7 @@ This file represents a yaml parser.
 */
 
 use crate::argument::{Args, Commands};
-use crate::structures::{Analysis, CaptureMode, CreatedLogs, Mode, Modules};
+use crate::structures::{Analysis, CaptureMode, CreatedLogs, Dir, Mode, Modules};
 use byte_unit::{Byte, UnitType};
 use is_executable::IsExecutable;
 use serde_yaml_ng::{Mapping, Value};
@@ -307,6 +307,7 @@ pub struct Suriconf {
     pub ethtool_bin: PathBuf,
     pub ip_bin: PathBuf,
     pub log_dir: PathBuf,
+    pub res_dir: PathBuf,
     pub socket: PathBuf,
     pub preconf_time: u64,
     pub analysis: Analysis,
@@ -349,16 +350,21 @@ impl Suriconf {
         }
     }
 
-    pub fn check_read_write_for_log_dir(&self) -> Result<(), String> {
-        if !fs::read_dir(&self.log_dir).is_ok() {
-            return Err(String::from("Unable to read log directory."));
+    pub fn check_read_write_for_dir(&self, dir: Dir) -> Result<(), String> {
+        let (path, name) = match dir {
+            Dir::LogDir => (&self.log_dir, "log"),
+            Dir::ResDir => (&self.res_dir, "configuration results"),
+        };
+
+        if fs::read_dir(path).is_err() {
+            return Err(format!("Unable to read {name} directory."));
         }
 
-        let temp_file = &self.log_dir.join(".test");
+        let temp_file = path.join(".test");
         if File::create(&temp_file).is_ok() {
             let _ = fs::remove_file(temp_file);
         } else {
-            return Err(String::from("Unable to write to log directory."));
+            return Err(format!("Unable to write to {name} directory."));
         }
         Ok(())
     }
@@ -429,6 +435,13 @@ impl Suriconf {
         } else {
             self.find_log_dir(suriconf_string)
                 .expect("Unable to parse path to logs.")
+        };
+
+        self.res_dir = if let Some(p) = &args.path_to_results {
+            p.clone()
+        } else {
+            self.find_res_dir(suriconf_string)
+                .expect("Unable to parse path to configuration results.")
         };
 
         self.socket = if let Some(Commands::Suricata {
@@ -580,6 +593,12 @@ impl Suriconf {
 
     pub fn find_log_dir(&self, text: &Value) -> Option<PathBuf> {
         text.get("log-dir")
+            .and_then(|c| c.as_str())
+            .map(|c| PathBuf::from(c))
+    }
+
+    pub fn find_res_dir(&self, text: &Value) -> Option<PathBuf> {
+        text.get("res-dir")
             .and_then(|c| c.as_str())
             .map(|c| PathBuf::from(c))
     }

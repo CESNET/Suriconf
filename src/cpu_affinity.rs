@@ -17,6 +17,7 @@ use itertools::izip;
 use serde_json::{Number, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 
 #[derive(Debug)]
@@ -45,6 +46,7 @@ impl Module for CpuAffinityModule {
             Keys::af_packet_interface_threads,
             Keys::datetime,
             Keys::ip,
+            Keys::res_dir,
         ];
 
         let questions: HashMap<Keys, Value> = keys.into_iter().map(|k| (k, Value::Null)).collect();
@@ -75,7 +77,8 @@ impl Module for CpuAffinityModule {
         let mut new_workers_cpu_set = self.set_new_cpu_set(answers, new_workers);
 
         let datetime = self.get_datetime_stat(answers);
-        let mut nic_script = NicScript::create(&datetime);
+        let res_dir = self.get_res_dir_stat(answers);
+        let mut nic_script = NicScript::create(&datetime, &res_dir);
 
         suricata_tun::disable_irqbalance(&mut nic_script);
         self.module_disable_offloading(answers, &mut nic_script);
@@ -448,6 +451,15 @@ impl CpuAffinityModule {
             .find(|h| h.key == &Keys::ip)
             .and_then(|h| h.value.as_str())
             .expect("Ip cannot be found.")
+    }
+
+    fn get_res_dir_stat(&self, answers: &Vec<Answer<'_>>) -> PathBuf {
+        answers
+            .iter()
+            .find(|h| h.key == &Keys::res_dir)
+            .and_then(|h| h.value.as_str())
+            .map(PathBuf::from)
+            .expect("Directory with configuration results cannot be found.")
     }
 
     fn get_datetime_stat(&self, answers: &Vec<Answer<'_>>) -> DateTime<Utc> {

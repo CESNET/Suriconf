@@ -186,10 +186,7 @@ impl Resources {
 
         self.write_changes(&mut jsons);
 
-        let mut suricata_result_path = PathBuf::from("./tmp");
-        if !suricata_result_path.exists() {
-            fs::create_dir_all(&suricata_result_path).expect("Unable to create tmp directory.");
-        }
+        let mut suricata_result_path = PathBuf::from(&self.suriconf_struct.res_dir);
 
         let mut question: Vec<Keys> = Vec::new();
         question.push(Keys::datetime);

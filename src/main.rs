@@ -14,7 +14,7 @@ use suriconf::argument::{Args, Commands};
 use suriconf::config_gen::init;
 use suriconf::json::Preconfiguration;
 use suriconf::query::Resources;
-use suriconf::structures::{CreatedLogs, JsonVar, SuricataAgain};
+use suriconf::structures::{CreatedLogs, Dir, JsonVar, SuricataAgain};
 use suriconf::yaml::Suriconf;
 use suriconf::{suricata, suricata_tun, yaml};
 
@@ -82,8 +82,12 @@ fn main() -> Result<()> {
         .map_err(anyhow::Error::msg)
         .context("Ip executable not found.")?;
 
-    let mut json_var: JsonVar = Default::default();
+    suriconf
+        .check_read_write_for_dir(Dir::ResDir)
+        .map_err(anyhow::Error::msg)
+        .context("Directory with configuration results is not accessible.")?;
 
+    let mut json_var: JsonVar = Default::default();
     let system_time = SystemTime::now();
     let datetime: DateTime<Utc> = system_time.into();
     suricata_tun::check_set_cpu_affinity(&mut suricata_string, &suriconf, &mut json_var, &datetime)
@@ -91,11 +95,11 @@ fn main() -> Result<()> {
         .context("Failed to set CPU affinity in the Suricata config.")?;
 
     suriconf
-        .check_read_write_for_log_dir()
+        .check_read_write_for_dir(Dir::LogDir)
         .map_err(anyhow::Error::msg)
         .context("Log directory is not accessible.")?;
 
-    let mut logs = CreatedLogs::new(&suriconf.log_dir, &datetime);
+    let mut logs = CreatedLogs::new(&suriconf.log_dir, &suriconf.res_dir, &datetime);
     yaml::close_yaml(&suricata_string, &logs.suri_configuration)
         .map_err(|e| anyhow!("{e}"))
         .with_context(|| {
