@@ -360,12 +360,9 @@ impl Suriconf {
             return Err(format!("Unable to read {name} directory."));
         }
 
-        let temp_file = path.join(".test");
-        if File::create(&temp_file).is_ok() {
-            let _ = fs::remove_file(temp_file);
-        } else {
-            return Err(format!("Unable to write to {name} directory."));
-        }
+        fs::read_dir(path).map_err(|e| format!("Unable to read {name} directory: {e}."))?;
+        tempfile::tempfile_in(path)
+            .map_err(|e| format!("Unable to write to {name} directory: {e}."))?;
         Ok(())
     }
 
