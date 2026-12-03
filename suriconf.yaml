@@ -8,6 +8,7 @@ suricata-bin: /usr/bin/suricata
 ethtool-bin: /usr/sbin/ethtool
 ip-bin: /usr/sbin/ip
 log-dir: /var/log/suricata/
+res-dir: /var/log/suricata/
 socket: /var/run/suricata/suricata-command.socket
 preconf-time: 360 # in seconds
 # 360 is minimum for flow_threads module

@@ -18,6 +18,9 @@
     "ip" :{
       "path_to_value": "/ip-bin"
 
+    },
+    "res-dir" :{
+      "path_to_value": "/res-dir"
     }
   }
 }

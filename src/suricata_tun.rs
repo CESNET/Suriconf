@@ -290,7 +290,7 @@ pub fn set_interface_specific_section(
         Value::String(suriconf.interface.clone()),
     );
 
-    let mut nic_script = NicScript::create(datetime);
+    let mut nic_script = NicScript::create(datetime, &suriconf.res_dir);
     shrink_cpu_set(suriconf, workers, get_ethtool(suriconf), &mut nic_script);
     let cpus = workers.iter().map(|c| Value::Number((*c).into())).collect();
 
@@ -360,11 +360,8 @@ pub struct NicScript {
 }
 
 impl NicScript {
-    pub fn create(datetime: &DateTime<Utc>) -> Self {
-        let mut nic = PathBuf::from("./tmp");
-        if !nic.exists() {
-            fs::create_dir_all(&nic).expect("Unable to create tmp directory.");
-        }
+    pub fn create(datetime: &DateTime<Utc>, res_dir: &PathBuf) -> Self {
+        let mut nic = PathBuf::from(res_dir);
 
         nic.push(format!(
             "nic_setup{}.sh",

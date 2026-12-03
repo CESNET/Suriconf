@@ -72,6 +72,7 @@ The entire configuration is defined in a YAML file, typically named `suriconf.ya
 |-----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `suri-configuration` | Path to the default Suricata configuration file.                                                                                                                                                                                      |
 | `log-dir` | Directory for Suricata logs (requires read/write permissions).                                                                                                                                                                                   |
+| `res-dir` | Directory for configuration results: `suricata_result.yaml`, `nic_setup.sh` (must already exist, requires read/write permissions).                                                                                                               |
 | `socket` | Path to Suricata socket.                                                                                                                                                                                         |
 | `preconf-time` | Duration of the Suricata preconfiguration run.                                                                                                                                                                                              |
 | `analysis` | Analysis type: `dynamic` (multiple Suricata runs) or `static` (single Suricata run).                                                                                                                                                            |
@@ -158,7 +159,7 @@ cargo run -- -h
 > All Suriconf parameters must be passed after `--`.
 
 ## Output
-The expected output should be a successful configuration process that creates `suricata_result.yaml` and `nic_setup.sh`, both with the same timestamp.
+The expected output should be a successful configuration process that creates `suricata_result.yaml` and `nic_setup.sh`, both with the same timestamp. All outputs are written to the chosen directory.
 
 > [!IMPORTANT]
 > Execute `nic_setup.sh` before running Suricata to apply network interface settings.

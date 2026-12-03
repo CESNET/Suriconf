@@ -20,7 +20,6 @@ use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
 use strum_macros::{Display, EnumIter};
 use sysinfo::System;
 
@@ -266,6 +265,7 @@ pub enum Keys {
     ip,
     ethtool_stat,
     af_packet_interface_threads,
+    res_dir,
 }
 
 impl Keys {
@@ -370,6 +370,7 @@ impl Keys {
             "ip" => Keys::ip,
             "ethtool_stat" => Keys::ethtool_stat,
             "af_packet_interface_threads" => Keys::af_packet_interface_threads,
+            "res-dir" => Keys::res_dir,
             _ => panic!("Unable to convert key string slice."),
         }
     }
@@ -400,11 +401,8 @@ pub struct CreatedLogs {
 }
 
 impl CreatedLogs {
-    pub fn new(log_dir: &PathBuf, datetime: &DateTime<Utc>) -> Self {
-        let mut suri_configuration = PathBuf::from("./tmp");
-        if !suri_configuration.exists() {
-            fs::create_dir_all(&suri_configuration).expect("Unable to create tmp directory.");
-        }
+    pub fn new(log_dir: &PathBuf, res_dir: &PathBuf, datetime: &DateTime<Utc>) -> Self {
+        let mut suri_configuration = PathBuf::from(res_dir);
 
         let mut stats = log_dir.clone();
         stats.push("stats.json");
@@ -412,7 +410,7 @@ impl CreatedLogs {
         let mut flows = log_dir.clone();
         flows.push("flows.json");
 
-        let mut preconfiguration = PathBuf::from("./tmp");
+        let mut preconfiguration = PathBuf::from(res_dir);
 
         suri_configuration.push(format!(
             "suricata{}.yaml",
@@ -554,4 +552,9 @@ pub enum Analysis {
     #[default]
     Static,
     Dynamic,
+}
+
+pub enum Dir {
+    ResDir,
+    LogDir,
 }

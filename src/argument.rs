@@ -25,6 +25,10 @@ pub struct Args {
     #[clap(short = 'c', long = "conf", default_value = "suriconf.yaml")]
     pub suriconf_config: PathBuf,
 
+    /// Change path to configuration results
+    #[clap(short = 'r', long)]
+    pub path_to_results: Option<PathBuf>,
+
     /// Specify Suriconf configuration mode
     #[clap(short = 'm', long, value_enum)]
     pub mode: Option<Mode>,
