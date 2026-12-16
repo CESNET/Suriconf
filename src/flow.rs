@@ -9,8 +9,8 @@ This file represents a Flow module.
 use crate::module::Module;
 use crate::structures::{Analysis, Answer, Change, Flow, Keys, MemcapChange, ModuleResult};
 use crate::{
-    FLOW_BUCKET, FLOW_LOCAL_THREAD_MAX, FLOW_OBJECT, FLOW_WINDOW, LOAD_FACTOR, MAX_AVG_RATIO,
-    MIN_AVG_RATIO, MULTIPLIER,
+    FLOW_BUCKET, FLOW_LOCAL_THREAD_MAX, FLOW_OBJECT, FLOW_WINDOW, LOAD_FACTOR, MANAGER_SLOPE,
+    MAX_AVG_RATIO, MIN_AVG_RATIO, MULTIPLIER,
 };
 use byte_unit::{Byte, UnitType};
 use serde_json::Value;
@@ -38,6 +38,7 @@ impl Module for FlowModule {
             Keys::max_memory_usage,
             Keys::threads_stat,
             Keys::uptime,
+            Keys::pcap,
             Keys::defrag_memcap,
             Keys::stream_memcap,
             Keys::reassembly_memcap,
@@ -109,18 +110,27 @@ impl Module for FlowModule {
                 self.get_suri_max_flow_active_stat(answers)
             );
         }
-        let flow_mgr_full_result = self.get_flow_mgr_full_result(answers, self.debug);
-        let min_slope = flow_mgr_full_result
+        let pcap = answers
             .iter()
-            .min_by(|a, b| {
-                a.partial_cmp(b)
-                    .expect("Unable to compare flow_mgr_full_result.")
-            })
-            .expect("Unable to find manager minimum slope.");
+            .find(|a| a.key == &Keys::pcap)
+            .and_then(|a| a.value.as_bool())
+            .expect("Unable to get pcap.");
+        let min_slope = if pcap {
+            // TODO, there is no estimation
+            MANAGER_SLOPE
+        } else {
+            self.get_flow_mgr_full_result(answers, self.debug)
+                .into_iter()
+                .min_by(|a, b| {
+                    a.partial_cmp(b)
+                        .expect("Unable to compare flow_mgr_full_result.")
+                })
+                .expect("Unable to find manager minimum slope.")
+        };
         if self.debug {
             log::debug!("Minimal slope: {min_slope}.");
         }
-        self.flow_map = self.sweep_line_algorithm(answers, *min_slope, self.debug);
+        self.flow_map = self.sweep_line_algorithm(answers, min_slope, self.debug);
 
         match self.get_prealloc(answers) {
             ModuleResult::Up | ModuleResult::Down => {

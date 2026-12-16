@@ -315,6 +315,7 @@ pub struct Suriconf {
     pub modules: Vec<Modules>,
     pub interface: String,
     pub capture_mode: CaptureMode,
+    pub pcap_file: Option<PathBuf>,
     pub max_memory_usage: u64,
     pub max_cpu_usage_vec: Vec<u64>,
 }
@@ -485,6 +486,16 @@ impl Suriconf {
                 .expect("Unable to parse capture mode")
         };
 
+        self.pcap_file = if let Some(Commands::Var {
+            pcap_file: Some(pcap_file),
+            ..
+        }) = &args.cmd
+        {
+            Some(pcap_file.clone())
+        } else {
+            self.find_pcap_file(suriconf_string)
+        };
+
         self.max_memory_usage = if let Some(Commands::Var {
             max_memory_usage: Some(max_memory_usage),
             ..
@@ -508,6 +519,11 @@ impl Suriconf {
 
         self.max_cpu_usage_vec = match result {
             Ok(cpus) => cpus,
+            // The pcap capture mode does not use cpus.
+            Err(msg) if self.capture_mode == CaptureMode::PCAP => {
+                log::warn!("Ignoring max_cpu_usage_vec in the pcap capture mode: {msg}");
+                Vec::new()
+            }
             Err(msg) => panic!("Unable to parse max cpu usage vector: {msg}"),
         };
     }
@@ -634,8 +650,39 @@ impl Suriconf {
             .and_then(|a| match a {
                 "dpdk" => Some(CaptureMode::DPDK),
                 "af_packet" => Some(CaptureMode::AF_PACKET),
+                "pcap" => Some(CaptureMode::PCAP),
                 _ => None,
             })
+    }
+
+    pub fn find_pcap_file(&self, text: &Value) -> Option<PathBuf> {
+        text.get("variables")
+            .and_then(|c| c.get("pcap_file"))
+            .and_then(|c| c.as_str())
+            .map(PathBuf::from)
+    }
+
+    pub fn check_capture_mode(&self) -> Result<(), String> {
+        if self.capture_mode != CaptureMode::PCAP {
+            return Ok(());
+        }
+
+        if self
+            .modules
+            .iter()
+            .any(|m| matches!(m, Modules::FlowThreads | Modules::CpuAffinity))
+        {
+            return Err(String::from(
+                "The pcap capture mode supports only the flow and memory_usage modules, \
+                disable flow_threads and cpu_affinity.",
+            ));
+        }
+
+        match &self.pcap_file {
+            Some(pcap) if pcap.exists() => Ok(()),
+            Some(pcap) => Err(format!("The pcap {} does not exist.", pcap.display())),
+            None => Err(String::from("The pcap capture mode needs pcap_file.")),
+        }
     }
 
     pub fn find_max_memory_usage(&self, text: &Value) -> Option<u64> {

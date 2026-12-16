@@ -92,6 +92,10 @@ pub enum Commands {
         #[clap(short, long, value_enum)]
         capture_mode: Option<CaptureMode>,
 
+        /// Pcap file or directory to read in the pcap capture mode
+        #[clap(short, long)]
+        pcap_file: Option<PathBuf>,
+
         /// Change max memory usage
         #[clap(short = 'm', long = "memory")]
         max_memory_usage: Option<u64>,

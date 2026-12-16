@@ -32,6 +32,10 @@ pub fn execute_suricata<'a>(
     logs: &mut CreatedLogs,
     options: &Vec<String>,
 ) -> Option<(SystemVar, SuricataAgain)> {
+    if suriconf.capture_mode == CaptureMode::PCAP {
+        return execute_suricata_pcap(suriconf, logs, options);
+    }
+
     let sys = Arc::new(Mutex::new(SystemVar::default()));
     let sys_thread1 = Arc::clone(&sys);
     let sys_thread2 = Arc::clone(&sys);
@@ -61,12 +65,6 @@ pub fn execute_suricata<'a>(
             panic!("Suricata is not executable.");
         }
 
-        let full_path = suriconf.suricata_bin.to_str()?;
-        let mut args = vec![full_path, "-c", &logs.suri_configuration.to_str()?];
-
-        args.extend(vec_of_sur_cmd.iter().map(|s| s.as_str()));
-        args.extend(options.iter().map(|s| s.as_str()));
-
         let ctrl_c_events = if let Ok(receiver) = ctrl_channel() {
             receiver
         } else {
@@ -76,23 +74,7 @@ pub fn execute_suricata<'a>(
         let ctrl_c_events_thread1 = ctrl_c_events.clone();
         let ctrl_c_events_thread2 = ctrl_c_events.clone();
 
-        let mut child = Command::new("sudo")
-            .arg("-n")
-            .args(args)
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("Failed to execute process.");
-
-        let stderr = child.stderr.take().expect("Failed to open stderr");
-        thread::spawn(move || {
-            let reader = BufReader::new(stderr);
-            for line in reader.lines() {
-                if let Ok(line) = line {
-                    log::debug!("{line}");
-                }
-            }
-        });
+        let mut child = spawn_suricata(suriconf, logs, &vec_of_sur_cmd, options);
 
         let suri_pid = match wait_on_suricata_start(&suriconf.socket, &mut child) {
             Ok(pid) => pid,
@@ -215,15 +197,116 @@ pub fn execute_suricata<'a>(
     Some((sys, suricata_again))
 }
 
+fn execute_suricata_pcap(
+    suriconf: &Suriconf,
+    logs: &mut CreatedLogs,
+    options: &Vec<String>,
+) -> Option<(SystemVar, SuricataAgain)> {
+    if !suriconf.suricata_bin.is_executable() {
+        panic!("Suricata is not executable.");
+    }
+
+    let mut vec_of_sur_cmd: Vec<String> = vec![];
+    set_log_dir(suriconf, &mut vec_of_sur_cmd);
+    get_capture_mode(suriconf, &mut vec_of_sur_cmd);
+
+    let ctrl_c_events = if let Ok(receiver) = ctrl_channel() {
+        receiver
+    } else {
+        panic!("Cannot create Ctrl+C handler.");
+    };
+
+    let mut child = spawn_suricata(suriconf, logs, &vec_of_sur_cmd, options);
+
+    let ticks = tick(Duration::from_millis(100));
+    let status = loop {
+        select! {
+            recv(ticks) -> _ => {
+                if let Ok(Some(status)) = child.try_wait() {
+                    break status;
+                }
+            }
+
+            recv(ctrl_c_events) -> _ => {
+                log::debug!("Ctrl+C pressed.");
+                kill_suricata(&mut child);
+                return None;
+            }
+        }
+    };
+
+    if !status.success() {
+        panic!("Suricata failed to read the pcap ({status}), run with -vv to see its output.");
+    }
+
+    let mut sys = SystemVar::default();
+    // The single runmode always runs exactly one worker thread. The core is not used when reading a pcap.
+    sys.threads = vec![Thread {
+        name: vec!["W#01".to_string()],
+        core_id: 0,
+        cpu_usage: vec![],
+    }];
+
+    let mut suricata_again = SuricataAgain::default();
+    if check_emergency(&logs.stats) {
+        emergency_check_memcap(logs, suriconf.max_memory_usage, get_workers(&mut sys));
+        suricata_again = SuricataAgain::RunAgain;
+    }
+
+    Some((sys, suricata_again))
+}
+
+fn spawn_suricata(
+    suriconf: &Suriconf,
+    logs: &CreatedLogs,
+    vec_of_sur_cmd: &[String],
+    options: &[String],
+) -> Child {
+    let mut child = Command::new("sudo")
+        .arg("-n")
+        .arg(&suriconf.suricata_bin)
+        .arg("-c")
+        .arg(&logs.suri_configuration)
+        .args(vec_of_sur_cmd)
+        .args(options)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("Failed to execute process.");
+
+    log_stderr(&mut child);
+    child
+}
+
+fn log_stderr(child: &mut Child) {
+    let stderr = child.stderr.take().expect("Failed to open stderr");
+    thread::spawn(move || {
+        let reader = BufReader::new(stderr);
+        for line in reader.lines() {
+            if let Ok(line) = line {
+                log::debug!("{line}");
+            }
+        }
+    });
+}
+
 pub fn get_capture_mode(suriconf: &Suriconf, vec_of_sur_cmd: &mut Vec<String>) {
-    vec_of_sur_cmd.push(match suriconf.capture_mode {
+    match suriconf.capture_mode {
         CaptureMode::AF_PACKET => {
-            format!("--af-packet={}", suriconf.interface)
+            vec_of_sur_cmd.push(format!("--af-packet={}", suriconf.interface));
         }
         CaptureMode::DPDK => {
             panic!("NOT IMPLEMENTED")
         }
-    });
+        CaptureMode::PCAP => {
+            let pcap = suriconf
+                .pcap_file
+                .as_ref()
+                .expect("Unable to get pcap_file.");
+            vec_of_sur_cmd.push(format!("-r{}", pcap.display()));
+            vec_of_sur_cmd.push("--runmode=single".to_string());
+        }
+    }
 }
 
 pub fn set_log_dir(suriconf: &Suriconf, vec_of_sur_cmd: &mut Vec<String>) {
