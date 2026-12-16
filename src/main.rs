@@ -14,7 +14,7 @@ use suriconf::argument::{Args, Commands};
 use suriconf::config_gen::init;
 use suriconf::json::Preconfiguration;
 use suriconf::query::Resources;
-use suriconf::structures::{CreatedLogs, Dir, JsonVar, SuricataAgain};
+use suriconf::structures::{CaptureMode, CreatedLogs, Dir, JsonVar, SuricataAgain};
 use suriconf::yaml::Suriconf;
 use suriconf::{suricata, suricata_tun, yaml};
 
@@ -47,6 +47,11 @@ fn main() -> Result<()> {
 
     let mut suriconf: Suriconf = Suriconf::init_suriconf_structure();
     suriconf.create_suriconf_structure(&args, &suriconf_string);
+
+    suriconf
+        .check_capture_mode()
+        .map_err(anyhow::Error::msg)
+        .context("Invalid capture mode configuration.")?;
 
     let mut suricata_string = yaml::open_yaml(&suriconf.suri_configuration)
         .map_err(|e| anyhow!("{e}"))
@@ -129,6 +134,7 @@ fn main() -> Result<()> {
 
     // PRECONFIGURATION
     let mut preconfiguration = Preconfiguration::new(sys, datetime);
+    preconfiguration.pcap = suriconf.capture_mode == CaptureMode::PCAP;
     preconfiguration
         .create_preconfiguration_structure_and_save(&logs)
         .map_err(|e| anyhow!("{e}"))

@@ -69,6 +69,7 @@ pub enum CaptureMode {
     DPDK,
     #[default]
     AF_PACKET,
+    PCAP,
 }
 
 #[derive(Debug, Default)]
@@ -256,6 +257,7 @@ pub enum Keys {
     defrag_tracker_hard_reuse,
     interface,
     capture_mode,
+    pcap,
     capture_kernel_drops,
     capture_errors,
     capture_kernel_packets,
@@ -361,6 +363,7 @@ impl Keys {
             "defrag_tracker_hard_reuse" => Keys::defrag_tracker_hard_reuse,
             "interface" => Keys::interface,
             "capture_mode" => Keys::capture_mode,
+            "pcap" => Keys::pcap,
             "capture_kernel_drops" => Keys::capture_kernel_drops,
             "capture_errors" => Keys::capture_errors,
             "capture_kernel_packets" => Keys::capture_kernel_packets,

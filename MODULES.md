@@ -69,6 +69,10 @@ It always sets the runmode to `workers` and enables `set-cpu-affinity`. If the C
 ### Preconfiguration stage
 The first stage performs a Suricata preconfiguration run on a defined network interface. During this run, the system collects performance data about the system that will be configured, such as CPU core load, and saves logs about the observed network traffic. Every five seconds, it collects and stores samples. 
 
+In the pcap capture mode, Suricata runs once and exits after reading the pcap. Only one worker thread exists, so the number of workers is always 1. CPU and NIC statistics are not collected, therefore the Flow threads and CPU affinity modules are not available. 
+
+If flow emergency mode is entered, the flow memcap is raised and Suricata runs again.
+
 ### Query and Execute stage
 This stage serves as the primary interface for communication between Suriconf and its modules. During this phase, the system interacts with individual modules to retrieve their calculated configurations and writes them to the resulting Suricata configuration file.
 
@@ -252,6 +256,10 @@ where:
 - T - number of worker threads.
 - P - locally preallocated pool of flow objects per thread (200).
 - Sf - size of the flow object structure.
+
+**Pcap capture mode**
+
+The flow manager is not measured when a pcap is read, so the Sweep Line algorithm uses the fixed slope 0.1 instead of the minimal slope computed from `flow_mgr_full_hash_pass`. The number of worker threads in the memcap formula is 1.
 
 ### Flow threads
 
