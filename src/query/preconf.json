@@ -1,5 +1,8 @@
 {
   "questions": {
+    "pcap": {
+      "path_to_value": "/pcap"
+    },
     "flow_memuse": {
       "path_to_value": "/flow/flow_memuse"
     },

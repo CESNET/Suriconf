@@ -34,6 +34,7 @@
 - Flow manager and recycler should be configurable on one logical core.
 - Make the stats logging interval configurable (currently fixed at 5 seconds).
 - Support DPDK capture mode. 
+- The pcap capture mode only checks that `pcap_file` exists. Check that it is readable for the user who runs Suricata (for a directory, every file in it). Detect a run over no data: Suricata 9.0.0-dev reports `read 0 files` for a directory as a notice, not an error.
 
 ## Code quality
 - Remove panics from source code.
