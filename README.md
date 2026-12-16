@@ -101,7 +101,8 @@ The `variables` section defines runtime and hardware settings.
 | Setting              | Description                                            |
 |----------------------|--------------------------------------------------------|
 | `interface`          | Network interface used by Suricata.                    |
-| `capture_mode`       | Only AF_PACKET (`af_packet`) supported.                |
+| `capture_mode`       | `af_packet` or `pcap` (DPDK is not supported yet).     |
+| `pcap_file`          | Pcap file or directory to read (`pcap` mode only).     |
 | `max_memory_usage`   | Maximum memory usage limit for Suricata configuration. |
 | `max_cpu_usage_vec`  | Logical cores for Suricata configuration.              |
 
@@ -110,6 +111,15 @@ The `variables` section defines runtime and hardware settings.
 **CPU allocation**
 - **Management threads** (when `flow_threads` module enabled): taken from `max_cpu_usage_vec` vector.
 - **Worker threads** (when `cpu_affinity` module enabled): assigned from remaining cores, limited by RX RSS queue count (fewer queues = fewer cores used).
+
+### Pcap capture mode
+
+With `capture_mode: pcap`, Suriconf reads `pcap_file` instead of live traffic. The file or directory must exist.
+
+- Suricata uses exactly one worker thread, and it stops when the pcap is read. `preconf-time` is not used.
+- Only the `flow` and `memory_usage` modules are supported. Suriconf stops with an error if `flow_threads` or `cpu_affinity` is enabled.
+- `max_cpu_usage_vec` is not used. An invalid or missing value only logs a warning.
+- CPU and NIC statistics are not sampled. The flow module cannot measure the flow manager, so it uses a fixed slope (see [MODULES.md](MODULES.md#flow)).
 
 ## Usage
 

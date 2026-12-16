@@ -100,6 +100,7 @@ pub struct Preconfiguration {
     cpu: CpuStructure,
     memcap_pressure: Vec<u64>,
     memcap_pressure_max: Vec<u64>,
+    pub pcap: bool,
 }
 #[derive(Serialize, Debug, Default)]
 pub struct FlowStructure {
@@ -365,17 +366,19 @@ impl Preconfiguration {
                     if let None = self.find_defrag_tracker_hard_reuse(&value) {
                         return Err(Box::from("Unable to parse defrag_tracker_hard_reuse."));
                     }
+                    //  TODO
+                    if !self.pcap {
+                        if let None = self.find_capture_kernel_drops(&value) {
+                            return Err(Box::from("Unable to parse capture_kernel_drops."));
+                        }
 
-                    if let None = self.find_capture_kernel_drops(&value) {
-                        return Err(Box::from("Unable to parse capture_kernel_drops."));
-                    }
+                        if let None = self.find_capture_errors(&value) {
+                            return Err(Box::from("Unable to parse capture_errors."));
+                        }
 
-                    if let None = self.find_capture_errors(&value) {
-                        return Err(Box::from("Unable to parse capture_errors."));
-                    }
-
-                    if let None = self.find_capture_kernel_packets(&value) {
-                        return Err(Box::from("Unable to parse capture_kernel_packets."));
+                        if let None = self.find_capture_kernel_packets(&value) {
+                            return Err(Box::from("Unable to parse capture_kernel_packets."));
+                        }
                     }
 
                     if let None = self.find_decoder_pkts(&value) {

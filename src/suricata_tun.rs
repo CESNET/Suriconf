@@ -11,7 +11,7 @@ use crate::yaml::Suriconf;
 use crate::{MANAGER_START, RECYCLER_START};
 use chrono::{DateTime, Utc};
 use serde_yaml_ng::{Mapping, Sequence, Value};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -976,5 +976,6 @@ pub fn set_interface_section(
                 panic!("DPDK not implemented")
             }
         }
+        CaptureMode::PCAP => {}
     }
 }
