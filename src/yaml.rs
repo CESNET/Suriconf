@@ -17,7 +17,7 @@ use std::fs::OpenOptions;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::PathBuf;
 
-use crate::PACKET;
+use crate::{FLOW_WINDOW, PACKET};
 use std::collections::HashSet;
 use sysinfo::System;
 
@@ -257,6 +257,8 @@ pub fn check_enable_stats_log(suricata_string: &mut Value) -> Result<(), String>
         if let Some(true) = result {
             stats["enabled"] = Value::String("true".to_string());
         };
+
+        stats["interval"] = Value::Number(FLOW_WINDOW.into());
 
         if let Some(outputs) = suricata_string
             .get_mut("outputs")

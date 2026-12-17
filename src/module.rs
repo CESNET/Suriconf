@@ -118,7 +118,7 @@ pub trait Module {
         }
 
         let uptime = self.get_uptime_stat(answers);
-        let num_elements = (MIN_RUN / 5) / WINDOWS;
+        let num_elements = (MIN_RUN / FLOW_WINDOW) / WINDOWS;
 
         if ROB_REGRESSION == RobRegression::Huber {
             my_huber_regression(flow_mgr_full_hash_pass, uptime, FLOW_WINDOW, num_elements)
