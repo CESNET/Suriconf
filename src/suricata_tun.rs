@@ -50,6 +50,10 @@ pub fn check_set_cpu_affinity(
     let mut interface_spec = Interface::default();
 
     if flow_threads && cpu_affinity {
+        set_packet_section(suricata_string)?;
+        set_ippair_section(suricata_string)?;
+        set_flow_management_section(suricata_string)?;
+
         interface_spec = Interface::Specific;
         set_threading_section(suricata_string)?;
         set_management_section(suricata_string)?;
@@ -80,6 +84,10 @@ pub fn check_set_cpu_affinity(
         )?;
     } else if flow_threads {
         // max_cpu_usage_vec is just for management threads
+        set_packet_section(suricata_string)?;
+        set_ippair_section(suricata_string)?;
+        set_flow_management_section(suricata_string)?;
+
         set_threading_section(suricata_string)?;
         set_management_section(suricata_string)?;
         set_management_set(suricata_string, suriconf)?;
@@ -114,6 +122,49 @@ pub fn check_set_cpu_affinity(
             Keys::wrk_cpu_set,
             serde_json::Value::String("None".to_string()),
         );
+    }
+    Ok(())
+}
+
+fn get_root_mapping(suricata_string: &mut Value) -> Result<&mut Mapping, String> {
+    suricata_string
+        .as_mapping_mut()
+        .ok_or_else(|| String::from("Suricata configuration is not a mapping."))
+}
+
+fn set_packet_section(suricata_string: &mut Value) -> Result<(), String> {
+    let root = get_root_mapping(suricata_string)?;
+
+    if !root.contains_key("max-pending-packets") {
+        root.insert(
+            Value::String("max-pending-packets".to_string()),
+            Value::Number(1024u64.into()),
+        );
+    }
+
+    if !root.contains_key("default-packet-size") {
+        root.insert(
+            Value::String("default-packet-size".to_string()),
+            Value::Number(1514u64.into()),
+        );
+    }
+    Ok(())
+}
+
+fn set_flow_management_section(suricata_string: &mut Value) -> Result<(), String> {
+    let root = get_root_mapping(suricata_string)?;
+
+    let flow = root
+        .get_mut("flow")
+        .and_then(|v| v.as_mapping_mut())
+        .ok_or_else(|| {
+            String::from("Unable to find the flow section in Suricata configuration.")
+        })?;
+
+    for key in ["managers", "recyclers"] {
+        if !flow.contains_key(key) {
+            flow.insert(Value::String(key.to_string()), Value::Number(1u64.into()));
+        }
     }
     Ok(())
 }
