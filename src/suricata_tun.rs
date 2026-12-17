@@ -151,6 +151,33 @@ fn set_packet_section(suricata_string: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
+fn set_ippair_section(suricata_string: &mut Value) -> Result<(), String> {
+    let root = get_root_mapping(suricata_string)?;
+
+    let ippair = root
+        .entry(Value::String("ippair".to_string()))
+        .or_insert(Value::Mapping(Mapping::new()));
+
+    if ippair.is_null() {
+        *ippair = Value::Mapping(Mapping::new());
+    }
+    let ippair = ippair
+        .as_mapping_mut()
+        .ok_or_else(|| String::from("The ippair section is not a mapping."))?;
+
+    let defaults = [
+        ("hash-size", Value::Number(4096u64.into())),
+        ("prealloc", Value::Number(1000u64.into())),
+        ("memcap", Value::String("32 MiB".to_string())),
+    ];
+    for (key, value) in defaults {
+        if !ippair.contains_key(key) {
+            ippair.insert(Value::String(key.to_string()), value);
+        }
+    }
+    Ok(())
+}
+
 fn set_flow_management_section(suricata_string: &mut Value) -> Result<(), String> {
     let root = get_root_mapping(suricata_string)?;
 
