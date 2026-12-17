@@ -93,6 +93,11 @@ fn main() -> Result<()> {
         .context("Ip executable not found.")?;
 
     suriconf
+        .check_available_memory()
+        .map_err(anyhow::Error::msg)
+        .context("Not enough memory for Suricata.")?;
+
+    suriconf
         .check_read_write_for_dir(Dir::ResDir)
         .map_err(anyhow::Error::msg)
         .context("Directory with configuration results is not accessible.")?;
