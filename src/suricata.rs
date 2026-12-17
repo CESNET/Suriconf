@@ -584,6 +584,110 @@ pub fn ctrl_channel() -> anyhow::Result<Receiver<()>> {
     Ok(receiver)
 }
 
+pub fn check_build_info(suriconf: &Suriconf) -> Result<String, String> {
+    let output = Command::new(&suriconf.suricata_bin)
+        .arg("--build-info")
+        .output()
+        .map_err(|e| format!("Unable to execute Suricata to read its build info: {e}"))?;
+
+    if !output.status.success() {
+        return Err(format!(
+            "Suricata exited with {} while reading its build info: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+
+    let build_info = String::from_utf8_lossy(&output.stdout).into_owned();
+
+    let mut missing: Vec<&str> = vec![];
+
+    // Without detection Suricata runs no rules, so the measured load would be unrealistically low.
+    if !build_info_supports(&build_info, "Detection enabled") {
+        missing.push("Detection");
+    }
+
+    match suriconf.capture_mode {
+        CaptureMode::AF_PACKET => {
+            if !build_info_supports(&build_info, "AF_PACKET support") {
+                missing.push("AF_PACKET");
+            }
+            // Suriconf sets af-packet cluster-type to cluster_qm, which needs packet fanout.
+            if !build_info_has_feature(&build_info, "HAVE_PACKET_FANOUT") {
+                missing.push("AF_PACKET fanout");
+            }
+        }
+        CaptureMode::DPDK => {
+            if !build_info_supports(&build_info, "DPDK support") {
+                missing.push("DPDK");
+            }
+        }
+        CaptureMode::PCAP => {}
+    }
+
+    // Live capture modes are controlled through the Suricata unix socket.
+    if suriconf.capture_mode != CaptureMode::PCAP
+        && !build_info_supports(&build_info, "Unix socket enabled")
+    {
+        missing.push("Unix socket");
+    }
+
+    if !missing.is_empty() {
+        return Err(format!(
+            "Suricata was built without required support: {}.",
+            missing.join(", ")
+        ));
+    }
+
+    if !build_info_supports(&build_info, "Hyperscan support") {
+        log::warn!(
+            "Suricata was built without Hyperscan support. Pattern matching performance will be reduced."
+        );
+    }
+
+    // Debug and profiling code slows Suricata down even when it is turned off at runtime.
+    let slow_build_flags: Vec<&str> = [
+        "Debug output enabled",
+        "Debug validation enabled",
+        "Profiling enabled",
+        "Profiling locks enabled",
+        "Profiling rules enabled",
+    ]
+    .into_iter()
+    .filter(|label| build_info_supports(&build_info, label))
+    .collect();
+
+    if !slow_build_flags.is_empty() {
+        log::warn!(
+            "Suricata was built with: {}. It runs slower, so the recommended configuration may be oversized.",
+            slow_build_flags.join(", ")
+        );
+    }
+
+    if build_info_supports(&build_info, "GCC march native enabled") {
+        log::info!(
+            "Suricata was built with -march=native. Results apply only to CPUs of the same type as the build host."
+        );
+    }
+
+    Ok(build_info)
+}
+
+fn build_info_supports(build_info: &str, label: &str) -> bool {
+    build_info
+        .lines()
+        .find(|line| line.trim_start().starts_with(label))
+        .and_then(|line| line.split(':').nth(1))
+        .is_some_and(|value| value.trim().eq_ignore_ascii_case("yes"))
+}
+
+fn build_info_has_feature(build_info: &str, feature: &str) -> bool {
+    build_info
+        .lines()
+        .find_map(|line| line.trim_start().strip_prefix("Features:"))
+        .is_some_and(|features| features.split_whitespace().any(|f| f == feature))
+}
+
 pub fn check_min_suricata_runtime_for_modules(suriconf: &Suriconf) {
     if suriconf.modules.contains(&Modules::FlowThreads) && MIN_RUN > suriconf.preconf_time {
         panic!(

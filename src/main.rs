@@ -9,6 +9,7 @@ This file is a startpoint for Suriconf.
 use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Utc};
 use clap::Parser;
+use std::fs;
 use std::time::SystemTime;
 use suriconf::argument::{Args, Commands};
 use suriconf::config_gen::init;
@@ -77,6 +78,10 @@ fn main() -> Result<()> {
         .map_err(anyhow::Error::msg)
         .context("Suricata executable not found.")?;
 
+    let build_info = suricata::check_build_info(&suriconf)
+        .map_err(anyhow::Error::msg)
+        .context("Suricata build does not support the required features.")?;
+
     suriconf
         .find_ethtool_executable_file()
         .map_err(anyhow::Error::msg)
@@ -113,6 +118,13 @@ fn main() -> Result<()> {
                 logs.suri_configuration.display()
             )
         })?;
+
+    fs::write(&logs.build_info, &build_info).with_context(|| {
+        format!(
+            "Failed to save the Suricata build info {}.",
+            logs.build_info.display()
+        )
+    })?;
 
     suricata::check_min_suricata_runtime_for_modules(&suriconf);
 
