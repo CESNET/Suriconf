@@ -40,7 +40,7 @@
       "path_to_value": "/flow/prealloc"
     },
     "flow_emergency_recovery": {
-      "path_to_value": "/flow/emergency_recovery"
+      "path_to_value": "/flow/emergency-recovery"
     },
     "flow_managers": {
       "path_to_value": "/flow/managers"
