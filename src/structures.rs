@@ -50,6 +50,7 @@ pub enum Modules {
     CpuAffinity,
     Flow,
     MemoryModule,
+    HyperscanRules,
 }
 
 impl Modules {
@@ -59,6 +60,7 @@ impl Modules {
             "cpu_affinity" => Modules::CpuAffinity,
             "flow" => Modules::Flow,
             "memory_usage" => Modules::MemoryModule,
+            "hyperscan_rules" => Modules::HyperscanRules,
             _ => panic!("Unable to convert key string slice."),
         }
     }

@@ -19,6 +19,7 @@ pub mod memory_usage;
 pub mod module;
 pub mod query;
 pub mod regression;
+pub mod rules;
 pub mod structures;
 pub mod suricata;
 pub mod suricata_tun;

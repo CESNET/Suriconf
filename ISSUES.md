@@ -30,7 +30,6 @@
 - Reallocate memory when a memcap limit is reached - LP.
 - Offline Suriconf should not execute Suricata - skip preconfiguration run. Take metrics and statistic from existing files. 
 - Do not log counters with zero values. Adapt the program to handle missing counters. (stats.json)
-- Module for rules optimalization. 
 - Flow manager and recycler should be configurable on one logical core.
 - Make the stats logging interval configurable (currently fixed at 5 seconds).
 - Support DPDK capture mode. 

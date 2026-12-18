@@ -180,6 +180,9 @@ impl Resources {
 
         self.sort_modules();
         for module in self.suriconf_struct.modules.clone() {
+            if module == Modules::HyperscanRules {
+                continue;
+            }
             self.query_module(&module, &mut jsons);
         }
 
@@ -219,11 +222,12 @@ impl Resources {
     }
 
     pub fn sort_modules(&mut self) {
-        const ORDER: [&Modules; 4] = [
+        const ORDER: [&Modules; 5] = [
             &Modules::FlowThreads,
             &Modules::CpuAffinity,
             &Modules::Flow,
             &Modules::MemoryModule,
+            &Modules::HyperscanRules,
         ];
         self.suriconf_struct
             .modules
