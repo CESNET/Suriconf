@@ -17,7 +17,7 @@ use suriconf::json::Preconfiguration;
 use suriconf::query::Resources;
 use suriconf::structures::{CaptureMode, CreatedLogs, Dir, JsonVar, SuricataAgain};
 use suriconf::yaml::Suriconf;
-use suriconf::{suricata, suricata_tun, yaml};
+use suriconf::{rules, suricata, suricata_tun, yaml};
 
 #[allow(unused_variables)]
 fn main() -> Result<()> {
@@ -108,6 +108,10 @@ fn main() -> Result<()> {
     suricata_tun::check_set_cpu_affinity(&mut suricata_string, &suriconf, &mut json_var, &datetime)
         .map_err(anyhow::Error::msg)
         .context("Failed to set CPU affinity in the Suricata config.")?;
+
+    rules::check_hyperscan(&mut suricata_string, &suriconf, &build_info)
+        .map_err(anyhow::Error::msg)
+        .context("Failed to set Hyperscan in the Suricata config.")?;
 
     suriconf
         .check_read_write_for_dir(Dir::LogDir)

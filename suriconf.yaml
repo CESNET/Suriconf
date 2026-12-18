@@ -33,6 +33,9 @@ modules:
 
   - name: flow_threads
     enabled: true
+  
+  - name: hyperscan_rules
+    enabled: true
 
 variables:
   interface: eth0

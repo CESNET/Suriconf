@@ -16,6 +16,7 @@
     - [Memory usage](#memory-usage)
     - [Flow](#flow)
     - [Flow threads](#flow-threads)
+    - [Hyperscan rules](#hyperscan-rules)
 ---
 
 
@@ -66,6 +67,8 @@ This step runs before the Preconfiguration stage. It edits the provided Suricata
 
 It always sets the runmode to `workers` and enables `set-cpu-affinity`. If the CPU affinity module is enabled, it also configures the AF_PACKET interface and creates the NIC setup script. The core assignment here is similar to the one in the CPU affinity module, but it does not take NUMA locality into account. The final core assignment, including NUMA locality, is determined later by the CPU affinity module.
 
+If the Hyperscan rules module is enabled and Suricata is built with Hyperscan support, this step adjusts the rule matching settings so that Suricata uses Hyperscan in the best configuration.
+
 ### Preconfiguration stage
 The first stage performs a Suricata preconfiguration run on a defined network interface. During this run, the system collects performance data about the system that will be configured, such as CPU core load, and saves logs about the observed network traffic. Every five seconds, it collects and stores samples. 
 
@@ -84,6 +87,8 @@ The Query and Execute stage sorts the modules based on configuration dependencie
 4. **Memory usage** – specifies memcaps and controls limits of memory (stream, reassembly, IPpair, defragmentation, host settings).
 
 This ordering is critical. For example, the number of CPU cores must be determined before initializing the Flow module, since its memcap must provide sufficient memory for preallocated flow objects for each thread.
+
+The Hyperscan rules module is not part of this stage. It does all its work in the Suricata configuration tuning step.
 
 ## Modules
 
@@ -292,3 +297,21 @@ Recyclers are considered overloaded **only when both conditions are met simultan
 - The queue size shows a consistent increasing trend. 
 
 If overload is detected, the number of recycler threads is increased based on their observed performance, ensuring efficient flow cleanup and preventing queue growth.
+
+### Hyperscan rules
+
+The Hyperscan rules module makes Suricata use Hyperscan for rule matching in the best configuration. Unlike the other modules, it does not use any data from the preconfiguration run. It operates in stage 0, so the preconfiguration run already uses the tuned settings and they are carried over to `suricata_result.yaml`.
+
+**Requirements**
+
+- Suricata built with Hyperscan support. Otherwise Suriconf logs a warning and leaves the rule matching settings unchanged.
+- Intel x86 based CPU architecture.
+
+**Responsibilities**
+
+- `mpm-algo`, `spm-algo` – values other than `auto` or `hs` are changed to `auto`, which selects Hyperscan.
+- `profile` – `low` and `medium` are changed to `high`, a missing value is set to `high`. `custom` is kept, since bigger custom group sizes can perform even better.
+- `sgh-mpm-context` – `full` is changed to `auto` (which is `single` with Hyperscan), because `full` with Hyperscan leads to a much higher startup time.
+- `sgh-mpm-caching` – enabled (`yes`), so the compiled ruleset is cached on disk and Suricata does not compile it again on every start.
+- `sgh-mpm-caching-path` – set to `res-dir`, only when the path is not set.
+- `sgh-mpm-caching-max-age` – set to `7d`, only when it is not set. Older cache files are removed on Suricata start.

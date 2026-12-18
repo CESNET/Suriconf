@@ -94,6 +94,9 @@ The `modules` section defines all available modules. For a detailed description 
 > [!WARNING]
 > Using the `cpu_affinity` module, Suriconf supports only a single interface.
 
+> [!NOTE]
+> The `hyperscan_rules` module needs Suricata built with Hyperscan support (check `Hyperscan support` in `suricata --build-info`) and an Intel x86 based CPU. For ARM processors, use [vectorscan](https://github.com/VectorCamp/vectorscan) instead. The module does not use the preconfiguration run, it tunes the Hyperscan settings in the Suricata configuration file before it.
+
 ### Variables
 
 The `variables` section defines runtime and hardware settings.
@@ -117,7 +120,7 @@ The `variables` section defines runtime and hardware settings.
 With `capture_mode: pcap`, Suriconf reads `pcap_file` instead of live traffic. The file or directory must exist.
 
 - Suricata uses exactly one worker thread, and it stops when the pcap is read. `preconf-time` is not used.
-- Only the `flow` and `memory_usage` modules are supported. Suriconf stops with an error if `flow_threads` or `cpu_affinity` is enabled.
+- Only the `flow`, `memory_usage` and `hyperscan_rules` modules are supported. Suriconf stops with an error if `flow_threads` or `cpu_affinity` is enabled.
 - `max_cpu_usage_vec` is not used. An invalid or missing value only logs a warning.
 - CPU and NIC statistics are not sampled. The flow module cannot measure the flow manager, so it uses a fixed slope (see [MODULES.md](MODULES.md#flow)).
 

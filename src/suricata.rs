@@ -639,12 +639,6 @@ pub fn check_build_info(suriconf: &Suriconf) -> Result<String, String> {
         ));
     }
 
-    if !build_info_supports(&build_info, "Hyperscan support") {
-        log::warn!(
-            "Suricata was built without Hyperscan support. Pattern matching performance will be reduced."
-        );
-    }
-
     // Debug and profiling code slows Suricata down even when it is turned off at runtime.
     let slow_build_flags: Vec<&str> = [
         "Debug output enabled",
@@ -673,7 +667,7 @@ pub fn check_build_info(suriconf: &Suriconf) -> Result<String, String> {
     Ok(build_info)
 }
 
-fn build_info_supports(build_info: &str, label: &str) -> bool {
+pub fn build_info_supports(build_info: &str, label: &str) -> bool {
     build_info
         .lines()
         .find(|line| line.trim_start().starts_with(label))
