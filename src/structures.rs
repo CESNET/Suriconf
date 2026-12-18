@@ -401,6 +401,7 @@ pub struct CreatedLogs {
     pub stats: PathBuf,
     pub flows: PathBuf,
     pub preconfiguration: PathBuf,
+    pub build_info: PathBuf,
 }
 
 impl CreatedLogs {
@@ -415,6 +416,8 @@ impl CreatedLogs {
 
         let mut preconfiguration = PathBuf::from(res_dir);
 
+        let mut build_info = PathBuf::from(res_dir);
+
         suri_configuration.push(format!(
             "suricata{}.yaml",
             datetime.format("-%Y-%m-%d-%H:%M:%S")
@@ -423,11 +426,16 @@ impl CreatedLogs {
             "preconfiguration{}.json",
             datetime.format("-%Y-%m-%d-%H:%M:%S")
         ));
+        build_info.push(format!(
+            "build-info{}.txt",
+            datetime.format("-%Y-%m-%d-%H:%M:%S")
+        ));
         Self {
             suri_configuration,
             stats,
             flows,
             preconfiguration,
+            build_info,
         }
     }
 }

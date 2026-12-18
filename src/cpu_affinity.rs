@@ -421,7 +421,7 @@ impl CpuAffinityModule {
 
         let cv = deviation / mean;
         if cv > 0.5 {
-            log::warn!("Variation coefficient: {cv} signs bad load balancing.")
+            log::info!("Variation coefficient: {cv} signs bad load balancing.")
         }
 
         if self.debug {

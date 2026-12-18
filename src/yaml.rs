@@ -17,8 +17,9 @@ use std::fs::OpenOptions;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::PathBuf;
 
-use crate::PACKET;
+use crate::{FLOW_WINDOW, PACKET};
 use std::collections::HashSet;
+use sysinfo::System;
 
 pub fn open_yaml(file: &PathBuf) -> Result<Value, Box<dyn std::error::Error>> {
     let file = File::open(file)?;
@@ -257,6 +258,8 @@ pub fn check_enable_stats_log(suricata_string: &mut Value) -> Result<(), String>
             stats["enabled"] = Value::String("true".to_string());
         };
 
+        stats["interval"] = Value::Number(FLOW_WINDOW.into());
+
         if let Some(outputs) = suricata_string
             .get_mut("outputs")
             .and_then(|v| v.as_sequence_mut())
@@ -349,6 +352,22 @@ impl Suriconf {
                 "Unable to parse path to IP or IP is not executable.",
             ))
         }
+    }
+
+    pub fn check_available_memory(&self) -> Result<(), String> {
+        let mut sys = System::new();
+        sys.refresh_memory();
+        let available = sys.available_memory();
+
+        if self.max_memory_usage > available {
+            return Err(format!(
+                "max_memory_usage {} is more than the available memory {}.",
+                Byte::from_u64(self.max_memory_usage).get_appropriate_unit(UnitType::Binary),
+                Byte::from_u64(available).get_appropriate_unit(UnitType::Binary)
+            ));
+        }
+
+        Ok(())
     }
 
     pub fn check_read_write_for_dir(&self, dir: Dir) -> Result<(), String> {

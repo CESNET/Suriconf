@@ -33,6 +33,7 @@ pub fn check_set_cpu_affinity(
     let available = suriconf.max_cpu_usage_vec.len();
     let flow_threads = suriconf.modules.contains(&Modules::FlowThreads);
     let cpu_affinity = suriconf.modules.contains(&Modules::CpuAffinity);
+    let memory_module = suriconf.modules.contains(&Modules::MemoryModule);
 
     let required = match (flow_threads, cpu_affinity) {
         (true, true) => mgmt_cores + 1, // at least one core for worker
@@ -49,7 +50,15 @@ pub fn check_set_cpu_affinity(
 
     let mut interface_spec = Interface::default();
 
+    if memory_module {
+        set_ippair_section(suricata_string)?;
+        set_host_section(suricata_string)?;
+        set_packet_section(suricata_string)?;
+        set_stream_reassembly_section(suricata_string)?;
+    }
+
     if flow_threads && cpu_affinity {
+        set_flow_management_section(suricata_string)?;
         interface_spec = Interface::Specific;
         set_threading_section(suricata_string)?;
         set_management_section(suricata_string)?;
@@ -80,6 +89,7 @@ pub fn check_set_cpu_affinity(
         )?;
     } else if flow_threads {
         // max_cpu_usage_vec is just for management threads
+        set_flow_management_section(suricata_string)?;
         set_threading_section(suricata_string)?;
         set_management_section(suricata_string)?;
         set_management_set(suricata_string, suriconf)?;
@@ -115,6 +125,118 @@ pub fn check_set_cpu_affinity(
             serde_json::Value::String("None".to_string()),
         );
     }
+    Ok(())
+}
+
+fn get_root_mapping(suricata_string: &mut Value) -> Result<&mut Mapping, String> {
+    suricata_string
+        .as_mapping_mut()
+        .ok_or_else(|| String::from("Suricata configuration is not a mapping."))
+}
+
+fn set_packet_section(suricata_string: &mut Value) -> Result<(), String> {
+    let root = get_root_mapping(suricata_string)?;
+
+    if !root.contains_key("max-pending-packets") {
+        root.insert(
+            Value::String("max-pending-packets".to_string()),
+            Value::Number(10000u64.into()), // TODO testing from 10000 to 65000
+        );
+    }
+
+    if !root.contains_key("default-packet-size") {
+        root.insert(
+            Value::String("default-packet-size".to_string()),
+            Value::Number(1514u64.into()),
+        );
+    }
+    Ok(())
+}
+
+fn set_section<'a>(
+    parent: &'a mut Mapping,
+    name: &str,
+    keys: impl IntoIterator<Item = (&'static str, Value)>,
+) -> Result<&'a mut Mapping, String> {
+    let section = parent
+        .entry(Value::String(name.to_string()))
+        .or_insert(Value::Mapping(Mapping::new()));
+
+    if section.is_null() {
+        *section = Value::Mapping(Mapping::new());
+    }
+    let section = section
+        .as_mapping_mut()
+        .ok_or_else(|| format!("The {name} section is not a mapping."))?;
+
+    for (key, value) in keys {
+        if !section.contains_key(key) {
+            section.insert(Value::String(key.to_string()), value);
+        }
+    }
+    Ok(section)
+}
+
+fn set_ippair_section(suricata_string: &mut Value) -> Result<(), String> {
+    let root = get_root_mapping(suricata_string)?;
+    set_section(
+        root,
+        "ippair",
+        [
+            ("hash-size", Value::Number(4096u64.into())),
+            ("prealloc", Value::Number(1000u64.into())),
+            ("memcap", Value::String("32 MiB".to_string())),
+        ],
+    )?;
+    Ok(())
+}
+
+fn set_host_section(suricata_string: &mut Value) -> Result<(), String> {
+    let root = get_root_mapping(suricata_string)?;
+    set_section(
+        root,
+        "host",
+        [
+            ("hash-size", Value::Number(4096u64.into())),
+            ("prealloc", Value::Number(1000u64.into())),
+            ("memcap", Value::String("32 MiB".to_string())),
+        ],
+    )?;
+    Ok(())
+}
+
+fn set_stream_reassembly_section(suricata_string: &mut Value) -> Result<(), String> {
+    let root = get_root_mapping(suricata_string)?;
+    let stream = set_section(
+        root,
+        "stream",
+        [
+            ("memcap", Value::String("64 MiB".to_string())),
+            ("prealloc-sessions", Value::Number(2048u64.into())),
+        ],
+    )?;
+    set_section(
+        stream,
+        "reassembly",
+        [
+            ("memcap", Value::String("256 MiB".to_string())),
+            ("segment-prealloc", Value::Number(2048u64.into())),
+        ],
+    )?;
+    Ok(())
+}
+
+fn set_flow_management_section(suricata_string: &mut Value) -> Result<(), String> {
+    let root = get_root_mapping(suricata_string)?;
+
+    set_section(
+        root,
+        "flow",
+        [
+            ("managers", Value::Number(1u64.into())),
+            ("recyclers", Value::Number(1u64.into())),
+        ],
+    )?;
     Ok(())
 }
 

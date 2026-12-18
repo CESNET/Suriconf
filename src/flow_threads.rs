@@ -143,7 +143,7 @@ impl FlowThreadsModule {
         let in_queue = self.get_flows_in_queue(answers);
         let recycled = self.get_recycled_stat(answers);
         let uptime = self.get_uptime_stat(answers);
-        let num_elements = (MIN_RUN / 5) / WINDOWS;
+        let num_elements = (MIN_RUN / FLOW_WINDOW) / WINDOWS;
 
         let in_queue_result: Vec<f64> = if ROB_REGRESSION == RobRegression::Huber {
             my_huber_regression(in_queue.clone(), uptime, FLOW_WINDOW, num_elements)
@@ -203,7 +203,7 @@ impl FlowThreadsModule {
     }
 
     fn get_manager_count(&self, answers: &Vec<Answer<'_>>) -> (ModuleResult, Option<u64>) {
-        let num_elements = (MIN_RUN / 5) / WINDOWS;
+        let num_elements = (MIN_RUN / FLOW_WINDOW) / WINDOWS;
         let flow_mgr_full_result = self.get_flow_mgr_full_result(answers, self.debug);
         let mgr_cpu_usages: Vec<Thread> = self.get_specific_cpu_usage(answers, "FM");
 
