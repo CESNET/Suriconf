@@ -140,7 +140,7 @@ fn set_packet_section(suricata_string: &mut Value) -> Result<(), String> {
     if !root.contains_key("max-pending-packets") {
         root.insert(
             Value::String("max-pending-packets".to_string()),
-            Value::Number(1024u64.into()),
+            Value::Number(10000u64.into()), // TODO testing from 10000 to 65000
         );
     }
 
