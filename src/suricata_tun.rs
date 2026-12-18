@@ -229,18 +229,14 @@ fn set_stream_reassembly_section(suricata_string: &mut Value) -> Result<(), Stri
 fn set_flow_management_section(suricata_string: &mut Value) -> Result<(), String> {
     let root = get_root_mapping(suricata_string)?;
 
-    let flow = root
-        .get_mut("flow")
-        .and_then(|v| v.as_mapping_mut())
-        .ok_or_else(|| {
-            String::from("Unable to find the flow section in Suricata configuration.")
-        })?;
-
-    for key in ["managers", "recyclers"] {
-        if !flow.contains_key(key) {
-            flow.insert(Value::String(key.to_string()), Value::Number(1u64.into()));
-        }
-    }
+    set_section(
+        root,
+        "flow",
+        [
+            ("managers", Value::Number(1u64.into())),
+            ("recyclers", Value::Number(1u64.into())),
+        ],
+    )?;
     Ok(())
 }
 
