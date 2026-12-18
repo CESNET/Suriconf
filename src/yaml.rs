@@ -28,6 +28,36 @@ pub fn open_yaml(file: &PathBuf) -> Result<Value, Box<dyn std::error::Error>> {
     Ok(text)
 }
 
+pub fn get_root_mapping(suricata_string: &mut Value) -> Result<&mut Mapping, String> {
+    suricata_string
+        .as_mapping_mut()
+        .ok_or_else(|| String::from("Suricata configuration is not a mapping."))
+}
+
+pub fn set_section<'a>(
+    parent: &'a mut Mapping,
+    name: &str,
+    keys: impl IntoIterator<Item = (&'static str, Value)>,
+) -> Result<&'a mut Mapping, String> {
+    let section = parent
+        .entry(Value::String(name.to_string()))
+        .or_insert(Value::Mapping(Mapping::new()));
+
+    if section.is_null() {
+        *section = Value::Mapping(Mapping::new());
+    }
+    let section = section
+        .as_mapping_mut()
+        .ok_or_else(|| format!("The {name} section is not a mapping."))?;
+
+    for (key, value) in keys {
+        if !section.contains_key(key) {
+            section.insert(Value::String(key.to_string()), value);
+        }
+    }
+    Ok(section)
+}
+
 pub fn open_yaml_with_comments(_file: &PathBuf) {
     todo!()
 }

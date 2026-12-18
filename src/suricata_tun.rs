@@ -7,7 +7,7 @@ This file represents a Suricata configuration tuning performed before Suricata i
 */
 
 use crate::structures::{CaptureMode, JsonVar, Keys, Modules};
-use crate::yaml::Suriconf;
+use crate::yaml::{Suriconf, get_root_mapping, set_section};
 use crate::{MANAGER_START, RECYCLER_START};
 use chrono::{DateTime, Utc};
 use serde_yaml_ng::{Mapping, Sequence, Value};
@@ -128,12 +128,6 @@ pub fn check_set_cpu_affinity(
     Ok(())
 }
 
-fn get_root_mapping(suricata_string: &mut Value) -> Result<&mut Mapping, String> {
-    suricata_string
-        .as_mapping_mut()
-        .ok_or_else(|| String::from("Suricata configuration is not a mapping."))
-}
-
 fn set_packet_section(suricata_string: &mut Value) -> Result<(), String> {
     let root = get_root_mapping(suricata_string)?;
 
@@ -151,30 +145,6 @@ fn set_packet_section(suricata_string: &mut Value) -> Result<(), String> {
         );
     }
     Ok(())
-}
-
-fn set_section<'a>(
-    parent: &'a mut Mapping,
-    name: &str,
-    keys: impl IntoIterator<Item = (&'static str, Value)>,
-) -> Result<&'a mut Mapping, String> {
-    let section = parent
-        .entry(Value::String(name.to_string()))
-        .or_insert(Value::Mapping(Mapping::new()));
-
-    if section.is_null() {
-        *section = Value::Mapping(Mapping::new());
-    }
-    let section = section
-        .as_mapping_mut()
-        .ok_or_else(|| format!("The {name} section is not a mapping."))?;
-
-    for (key, value) in keys {
-        if !section.contains_key(key) {
-            section.insert(Value::String(key.to_string()), value);
-        }
-    }
-    Ok(section)
 }
 
 fn set_ippair_section(suricata_string: &mut Value) -> Result<(), String> {
