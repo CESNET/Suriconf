@@ -13,6 +13,9 @@ socket: /var/run/suricata/suricata-command.socket
 preconf-time: 360 # in seconds
 # 360 is minimum for flow_threads module
 analysis: static # static/dynamic 
+tmalloc:
+  enabled: true
+  path: /usr/lib64/libtcmalloc_minimal.so.4
 
 mode:
   modify:

@@ -44,6 +44,14 @@ pub struct Args {
     #[clap(short='v', long, action = clap::ArgAction::Count)]
     pub verbose: u8,
 
+    /// Run Suricata with tmalloc (yes/no)
+    #[clap(short = 't', long, value_parser = clap::builder::BoolishValueParser::new())]
+    pub tmalloc: Option<bool>,
+
+    /// Path to the tmalloc library
+    #[clap(short = 'T', long)]
+    pub tmalloc_path: Option<PathBuf>,
+
     /// Suricata cmdline options
     #[clap(short='o', long, value_delimiter = ' ', num_args = 1..)]
     pub options: Vec<String>,
