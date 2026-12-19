@@ -41,7 +41,7 @@ modules:
     enabled: true
 
 variables:
-  interface: eth0
+  interface: eth0 # for dpdk, use the PCI address, e.g. 0000:5e:00.1
   capture_mode: af_packet # dpdk, pcap 
   #pcap_file: traffic.pcap
   max_memory_usage: 1 GiB

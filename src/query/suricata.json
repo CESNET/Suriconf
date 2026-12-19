@@ -54,6 +54,9 @@
     "af_packet_interface_threads" : {
       "path_to_value": "/af-packet/var_index/threads"
     },
+    "dpdk_interface_threads" : {
+      "path_to_value": "/dpdk/interfaces/var_index/threads"
+    },
     "flow_timeouts_def_new": {
       "path_to_value": "/flow-timeouts/default/new"
     },

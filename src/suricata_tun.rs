@@ -7,11 +7,13 @@ This file represents a Suricata configuration tuning performed before Suricata i
 */
 
 use crate::structures::{CaptureMode, JsonVar, Keys, Modules};
-use crate::yaml::{Suriconf, get_root_mapping, set_section};
+use crate::yaml::{
+    Suriconf, get_root_mapping, set_interface_entry, set_mapping_section, set_sequence_section,
+};
 use crate::{MANAGER_START, RECYCLER_START};
 use chrono::{DateTime, Utc};
 use serde_yaml_ng::{Mapping, Sequence, Value};
-use std::fs::{File, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -106,19 +108,33 @@ pub fn check_set_cpu_affinity(
             serde_json::Value::String(worker_interface_index.to_string()),
         );
 
-        if suriconf.capture_mode == CaptureMode::AF_PACKET {
-            let af_packet_interface_index = get_af_packet(suricata_string)?
-                .iter()
-                .position(|v| v["interface"] == suriconf.interface.as_str())
-                .ok_or("Unable to find interface.")?;
+        let af_packet_interface_index = get_af_packet(suricata_string)
+            .ok()
+            .and_then(|interfaces| {
+                interfaces
+                    .iter()
+                    .position(|v| v["interface"] == suriconf.interface.as_str())
+            })
+            .map_or("None".to_string(), |index| index.to_string());
 
-            json_var.var_index.insert(
-                Keys::af_packet_interface_threads,
-                serde_json::Value::String(af_packet_interface_index.to_string()),
-            );
-        } else if suriconf.capture_mode == CaptureMode::DPDK {
-            // @ DPDK
-        }
+        json_var.var_index.insert(
+            Keys::af_packet_interface_threads,
+            serde_json::Value::String(af_packet_interface_index),
+        );
+
+        let dpdk_interface_index = get_dpdk(suricata_string)
+            .ok()
+            .and_then(|interfaces| {
+                interfaces
+                    .iter()
+                    .position(|v| v["interface"] == suriconf.interface.as_str())
+            })
+            .map_or("None".to_string(), |index| index.to_string());
+
+        json_var.var_index.insert(
+            Keys::dpdk_interface_threads,
+            serde_json::Value::String(dpdk_interface_index),
+        );
     } else {
         json_var.var_index.insert(
             Keys::wrk_cpu_set,
@@ -149,7 +165,7 @@ fn set_packet_section(suricata_string: &mut Value) -> Result<(), String> {
 
 fn set_ippair_section(suricata_string: &mut Value) -> Result<(), String> {
     let root = get_root_mapping(suricata_string)?;
-    set_section(
+    set_mapping_section(
         root,
         "ippair",
         [
@@ -163,7 +179,7 @@ fn set_ippair_section(suricata_string: &mut Value) -> Result<(), String> {
 
 fn set_host_section(suricata_string: &mut Value) -> Result<(), String> {
     let root = get_root_mapping(suricata_string)?;
-    set_section(
+    set_mapping_section(
         root,
         "host",
         [
@@ -177,7 +193,7 @@ fn set_host_section(suricata_string: &mut Value) -> Result<(), String> {
 
 fn set_stream_reassembly_section(suricata_string: &mut Value) -> Result<(), String> {
     let root = get_root_mapping(suricata_string)?;
-    let stream = set_section(
+    let stream = set_mapping_section(
         root,
         "stream",
         [
@@ -185,7 +201,7 @@ fn set_stream_reassembly_section(suricata_string: &mut Value) -> Result<(), Stri
             ("prealloc-sessions", Value::Number(2048u64.into())),
         ],
     )?;
-    set_section(
+    set_mapping_section(
         stream,
         "reassembly",
         [
@@ -199,7 +215,7 @@ fn set_stream_reassembly_section(suricata_string: &mut Value) -> Result<(), Stri
 fn set_flow_management_section(suricata_string: &mut Value) -> Result<(), String> {
     let root = get_root_mapping(suricata_string)?;
 
-    set_section(
+    set_mapping_section(
         root,
         "flow",
         [
@@ -355,7 +371,15 @@ pub fn get_af_packet(suricata_string: &mut Value) -> Result<&mut Sequence, Strin
         .ok_or("Unable to get af-packet section as sequence.".to_string())
 }
 
-// pub fn get_dpdk() ->
+pub fn get_dpdk(suricata_string: &mut Value) -> Result<&mut Sequence, String> {
+    suricata_string
+        .get_mut("dpdk")
+        .ok_or("Unable to get dpdk section.")?
+        .get_mut("interfaces")
+        .ok_or("Unable to get dpdk interfaces section.")?
+        .as_sequence_mut()
+        .ok_or("Unable to get dpdk interfaces section as sequence.".to_string())
+}
 
 pub fn set_interface_specific_section(
     suricata_string: &mut Value,
@@ -491,26 +515,8 @@ impl NicScript {
     }
 }
 
-pub fn dpdk_tuning(interface: &str, threads: u64, nic_script: &mut NicScript) {
-    // @TODO DPDK
-    todo!()
-}
-
-pub fn af_packet_tuning(
-    interface: &str,
-    threads: u64,
-    ethtool: &str,
-    ip: &str,
-    nic_script: &mut NicScript,
-) {
-    nic_script.run("sudo", &["sysctl", "-w", "net.core.rmem_max=268435456"]);
-    nic_script.run(
-        "sudo",
-        &["sysctl", "-w", "net.core.netdev_max_backlog=16384"],
-    );
-
-    let mut output: Output =
-        nic_script.run("sudo", &[format!("{ethtool}").as_str(), "-i", interface]);
+pub fn get_driver(interface: &str, ethtool: &str, nic_script: &mut NicScript) -> String {
+    let output: Output = nic_script.run("sudo", &[ethtool, "-i", interface]);
 
     let mut driver: Option<String> = None;
 
@@ -528,12 +534,55 @@ pub fn af_packet_tuning(
         }
     }
 
-    let driver = match driver {
+    match driver {
         Some(driver) => driver,
         None => {
-            panic!("Unable to get  driver.")
+            panic!("Unable to get driver.")
         }
-    };
+    }
+}
+
+pub fn get_mlx5_netdev(pci: &str) -> Option<String> {
+    let driver = fs::read_link(format!("/sys/bus/pci/devices/{pci}/driver"))
+        .expect("Unable to get driver of PCI device.");
+    let driver = driver
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("Unable to get driver name.");
+
+    if driver != "mlx5_core" {
+        return None;
+    }
+
+    let netdev = fs::read_dir(format!("/sys/bus/pci/devices/{pci}/net"))
+        .expect("Unable to find kernel interface of PCI device.")
+        .next()
+        .expect("PCI device has no kernel interface.")
+        .expect("Unable to read kernel interface entry.")
+        .file_name()
+        .into_string()
+        .expect("Kernel interface name is not valid UTF-8.");
+    Some(netdev)
+}
+
+pub fn dpdk_tuning(netdev: &str, ethtool: &str, nic_script: &mut NicScript) {
+    nic_script.run("sudo", &[ethtool, "-A", netdev, "rx", "off", "tx", "off"]);
+}
+
+pub fn af_packet_tuning(
+    interface: &str,
+    threads: u64,
+    ethtool: &str,
+    ip: &str,
+    nic_script: &mut NicScript,
+) {
+    nic_script.run("sudo", &["sysctl", "-w", "net.core.rmem_max=268435456"]);
+    nic_script.run(
+        "sudo",
+        &["sysctl", "-w", "net.core.netdev_max_backlog=16384"],
+    );
+
+    let driver = get_driver(interface, ethtool, nic_script);
 
     nic_script.run(
         "sudo",
@@ -599,7 +648,7 @@ pub fn af_packet_tuning(
         ],
     );
 
-    output = nic_script.run(
+    let mut output: Output = nic_script.run(
         "sudo",
         &[
             format!("{ethtool}").as_str(),
@@ -851,13 +900,34 @@ fn get_ethtool(suriconf: &Suriconf) -> &str {
         .expect("Unable to transform path to Ethtool to str.")
 }
 
+fn get_ip(suriconf: &Suriconf) -> &str {
+    suriconf
+        .ip_bin
+        .to_str()
+        .expect("Unable to transform path to Ip to str.")
+}
+
 pub fn shrink_cpu_set(
     suriconf: &Suriconf,
     cpus: &mut Vec<u64>,
     ethtool: &str,
     nic_script: &mut NicScript,
 ) {
-    let shrink = set_rss(&suriconf.interface, cpus.len() as u64, ethtool, nic_script);
+    let interface = match suriconf.capture_mode {
+        CaptureMode::DPDK => match get_mlx5_netdev(&suriconf.interface) {
+            Some(netdev) => netdev,
+            None => {
+                log::warn!(
+                    "DPDK interface {} is not mlx5, skipping the RSS queue check.",
+                    suriconf.interface
+                );
+                return;
+            }
+        },
+        _ => suriconf.interface.clone(),
+    };
+
+    let shrink = set_rss(&interface, cpus.len() as u64, ethtool, nic_script);
     if shrink != 0 {
         // remove cpus to match RSS queues
         cpus.drain(0..shrink as usize);
@@ -870,7 +940,6 @@ pub fn set_interface_section(
     cpus: Vec<u64>,
     nic_script: &mut NicScript,
 ) {
-    let mut found = false;
     let cpu_affinity = suriconf.modules.contains(&Modules::CpuAffinity);
 
     match suriconf.capture_mode {
@@ -880,10 +949,7 @@ pub fn set_interface_section(
                 disable_offloading(&suriconf.interface, ethtool, nic_script);
 
                 disable_irqbalance(nic_script);
-                let ip = suriconf
-                    .ip_bin
-                    .to_str()
-                    .expect("Unable to transform path to Ip to str.");
+                let ip = get_ip(suriconf);
                 af_packet_tuning(
                     &suriconf.interface,
                     cpus.len() as u64,
@@ -894,178 +960,55 @@ pub fn set_interface_section(
                 set_hard_irq(&suriconf.interface, &cpus, nic_script);
             }
 
-            if suricata_string.get("af-packet").is_none() {
-                suricata_string
-                    .as_mapping_mut()
-                    .expect("Suricata configuration is not a mapping.")
-                    .insert(
-                        Value::String("af-packet".to_string()),
-                        Value::Sequence(Sequence::new()),
-                    );
-            }
+            let af_packet = get_root_mapping(suricata_string)
+                .and_then(|root| set_sequence_section(root, "af-packet"))
+                .expect("Unable to get af-packet section.");
 
-            let af_packet = suricata_string
-                .get_mut("af-packet")
-                .and_then(|value| value.as_sequence_mut())
-                .expect("Unable to get sequence from af_packet.");
+            let af_packet_defaults = if cpu_affinity {
+                vec![
+                    ("tpacket-v3", Value::String("yes".to_string())),
+                    ("mmap-locked", Value::String("yes".to_string())),
+                    ("cluster-type", Value::String("cluster_qm".to_string())),
+                    ("cluster-id", Value::Number(99.into())),
+                    ("ring-size", Value::Number(100000.into())),
+                    ("block-size", Value::Number(1048576.into())),
+                ]
+            } else {
+                Vec::new()
+            };
 
-            for intf in af_packet {
-                if suriconf.interface
-                    == intf
-                        .as_mapping()
-                        .expect("Unable to get mapping for af_packet interface.")
-                        .get("interface")
-                        .expect("Unable to get interface from af_packet.")
-                        .as_str()
-                        .expect("Unable to get af_packet interface as str.")
-                {
-                    intf.as_mapping_mut()
-                        .expect("Unable to get mapping for af_packet interface.")
-                        .insert(
-                            Value::String("threads".to_string()),
-                            Value::Number(cpus.len().into()),
-                        );
-
-                    if suriconf.modules.contains(&Modules::CpuAffinity) {
-                        if intf
-                            .as_mapping_mut()
-                            .expect("Unable to get mapping for af_packet interface.")
-                            .get_mut("tpacket-v3")
-                            .is_none()
-                        {
-                            intf.as_mapping_mut()
-                                .expect("Unable to get mapping for af_packet interface.")
-                                .insert(
-                                    Value::String("tpacket-v3".to_string()),
-                                    Value::String("yes".to_string()),
-                                );
-                        }
-
-                        if intf
-                            .as_mapping_mut()
-                            .expect("Unable to get mapping for af_packet interface.")
-                            .get_mut("mmap-locked")
-                            .is_none()
-                        {
-                            intf.as_mapping_mut()
-                                .expect("Unable to get mapping for af_packet interface.")
-                                .insert(
-                                    Value::String("mmap-locked".to_string()),
-                                    Value::String("yes".to_string()),
-                                );
-                        }
-
-                        if intf
-                            .as_mapping_mut()
-                            .expect("Unable to get mapping for af_packet interface.")
-                            .get_mut("cluster-type")
-                            .is_none()
-                        {
-                            intf.as_mapping_mut()
-                                .expect("Unable to get mapping for af_packet interface.")
-                                .insert(
-                                    Value::String("cluster-type".to_string()),
-                                    Value::String("cluster_qm".to_string()),
-                                );
-                        }
-
-                        if intf
-                            .as_mapping_mut()
-                            .expect("Unable to get mapping for af_packet interface.")
-                            .get_mut("cluster-id")
-                            .is_none()
-                        {
-                            intf.as_mapping_mut()
-                                .expect("Unable to get mapping for af_packet interface.")
-                                .insert(
-                                    Value::String("cluster-id".to_string()),
-                                    Value::Number(99.into()),
-                                );
-                        }
-
-                        if intf
-                            .as_mapping_mut()
-                            .expect("Unable to get mapping for af_packet interface.")
-                            .get_mut("ring-size")
-                            .is_none()
-                        {
-                            intf.as_mapping_mut()
-                                .expect("Unable to get mapping for af_packet interface.")
-                                .insert(
-                                    Value::String("ring-size".to_string()),
-                                    Value::Number(100000.into()),
-                                );
-                        }
-
-                        if intf
-                            .as_mapping_mut()
-                            .expect("Unable to get mapping for af_packet interface.")
-                            .get_mut("block-size")
-                            .is_none()
-                        {
-                            intf.as_mapping_mut()
-                                .expect("Unable to get mapping for af_packet interface.")
-                                .insert(
-                                    Value::String("block-size".to_string()),
-                                    Value::Number(1048576.into()),
-                                );
-                        }
-                    }
-
-                    found = true;
-                    break;
-                }
-            }
-            if !found {
-                let mut new_mapping = Mapping::new();
-                new_mapping.insert(
-                    Value::String("interface".to_string()),
-                    Value::String(suriconf.interface.clone()),
-                );
-                new_mapping.insert(
-                    Value::String("threads".to_string()),
-                    Value::Number(cpus.len().into()),
-                );
-
-                if suriconf.modules.contains(&Modules::CpuAffinity) {
-                    new_mapping.insert(
-                        Value::String("tpacket-v3".to_string()),
-                        Value::String("yes".to_string()),
-                    );
-                    new_mapping.insert(
-                        Value::String("mmap-locked".to_string()),
-                        Value::String("yes".to_string()),
-                    );
-                    new_mapping.insert(
-                        Value::String("cluster-type".to_string()),
-                        Value::String("cluster_qm".to_string()),
-                    );
-                    new_mapping.insert(
-                        Value::String("cluster-id".to_string()),
-                        Value::Number(99.into()),
-                    );
-                    new_mapping.insert(
-                        Value::String("ring-size".to_string()),
-                        Value::Number(100000.into()),
-                    );
-                    new_mapping.insert(
-                        Value::String("block-size".to_string()),
-                        Value::Number(1048576.into()),
-                    );
-                }
-
-                suricata_string
-                    .get_mut("af-packet")
-                    .expect("Unable to get af_packet.")
-                    .as_sequence_mut()
-                    .expect("Unable to get sequence from af_packet.")
-                    .push(Value::Mapping(new_mapping))
-            }
+            set_interface_entry(af_packet, &suriconf.interface, cpus.len(), af_packet_defaults)
+                .expect("Unable to set af-packet interface.");
         }
         CaptureMode::DPDK => {
             if cpu_affinity {
-                disable_offloading(&suriconf.interface, get_ethtool(suriconf), nic_script);
-                panic!("DPDK not implemented")
+                match get_mlx5_netdev(&suriconf.interface) {
+                    Some(netdev) => dpdk_tuning(&netdev, get_ethtool(suriconf), nic_script),
+                    None => log::warn!(
+                        "DPDK interface {} is not mlx5, skipping flow control setup.",
+                        suriconf.interface
+                    ),
+                }
+
+                let dpdk_interfaces = get_root_mapping(suricata_string)
+                    .and_then(|root| set_mapping_section(root, "dpdk", []))
+                    .and_then(|dpdk| set_sequence_section(dpdk, "interfaces"))
+                    .expect("Unable to get dpdk interfaces section.");
+
+                let dpdk_defaults = if cpu_affinity {
+                vec![
+                    ("mempool-size", Value::String("auto".to_string())),
+                    ("mempool-cache-size", Value::String("auto".to_string())),
+                    ("rx-descriptors", Value::String("auto".to_string())),
+                    ("tx-descriptors", Value::String("auto".to_string())),
+                    ("checksum-checks-offload", Value::String("true".to_string())),                
+                    ]
+                } else {
+                    Vec::new()
+                };
+
+                set_interface_entry(dpdk_interfaces, &suriconf.interface, cpus.len(), dpdk_defaults)
+                    .expect("Unable to set dpdk interface.");
             }
         }
         CaptureMode::PCAP => {}

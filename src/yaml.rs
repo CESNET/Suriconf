@@ -10,7 +10,7 @@ use crate::argument::{Args, Commands};
 use crate::structures::{Analysis, CaptureMode, CreatedLogs, Dir, Mode, Modules};
 use byte_unit::{Byte, UnitType};
 use is_executable::IsExecutable;
-use serde_yaml_ng::{Mapping, Value};
+use serde_yaml_ng::{Mapping, Sequence, Value};
 use std::fs;
 use std::fs::File;
 use std::fs::OpenOptions;
@@ -34,7 +34,7 @@ pub fn get_root_mapping(suricata_string: &mut Value) -> Result<&mut Mapping, Str
         .ok_or_else(|| String::from("Suricata configuration is not a mapping."))
 }
 
-pub fn set_section<'a>(
+pub fn set_mapping_section<'a>(
     parent: &'a mut Mapping,
     name: &str,
     keys: impl IntoIterator<Item = (&'static str, Value)>,
@@ -56,6 +56,61 @@ pub fn set_section<'a>(
         }
     }
     Ok(section)
+}
+
+pub fn set_sequence_section<'a>(
+    parent: &'a mut Mapping,
+    name: &str,
+) -> Result<&'a mut Sequence, String> {
+    let section = parent
+        .entry(Value::String(name.to_string()))
+        .or_insert(Value::Sequence(Sequence::new()));
+
+    if section.is_null() {
+        *section = Value::Sequence(Sequence::new());
+    }
+    section
+        .as_sequence_mut()
+        .ok_or_else(|| format!("The {name} section is not a sequence."))
+}
+
+pub fn set_interface_entry(
+    interfaces: &mut Sequence,
+    interface: &str,
+    threads: usize,
+    defaults: impl IntoIterator<Item = (&'static str, Value)>,
+) -> Result<(), String> {
+    let index = match interfaces
+        .iter()
+        .position(|intf| intf.get("interface").and_then(Value::as_str) == Some(interface))
+    {
+        Some(index) => index,
+        None => {
+            let mut new_mapping = Mapping::new();
+            new_mapping.insert(
+                Value::String("interface".to_string()),
+                Value::String(interface.to_string()),
+            );
+            interfaces.push(Value::Mapping(new_mapping));
+            interfaces.len() - 1
+        }
+    };
+
+    let entry = interfaces[index]
+        .as_mapping_mut()
+        .ok_or_else(|| format!("The {interface} interface entry is not a mapping."))?;
+
+    entry.insert(
+        Value::String("threads".to_string()),
+        Value::Number(threads.into()),
+    );
+
+    for (key, value) in defaults {
+        if !entry.contains_key(key) { // TODO think this through
+            entry.insert(Value::String(key.to_string()), value);
+        }
+    }
+    Ok(())
 }
 
 pub fn open_yaml_with_comments(_file: &PathBuf) {

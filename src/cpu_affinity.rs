@@ -44,11 +44,12 @@ impl Module for CpuAffinityModule {
             Keys::flow_managers,
             Keys::flow_recyclers,
             Keys::af_packet_interface_threads,
+            Keys::dpdk_interface_threads,
             Keys::datetime,
             Keys::ip,
             Keys::res_dir,
         ];
-
+        // TODO send all keys, but the query and execute stage cannot panic on DPDK if AF_PACKET and reverse
         let questions: HashMap<Keys, Value> = keys.into_iter().map(|k| (k, Value::Null)).collect();
 
         Self { questions, debug }
