@@ -93,6 +93,11 @@ fn main() -> Result<()> {
         .context("Ip executable not found.")?;
 
     suriconf
+        .find_tmalloc_file()
+        .map_err(anyhow::Error::msg)
+        .context("Tmalloc library not found.")?;
+
+    suriconf
         .check_available_memory()
         .map_err(anyhow::Error::msg)
         .context("Not enough memory for Suricata.")?;

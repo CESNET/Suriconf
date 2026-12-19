@@ -351,6 +351,8 @@ pub struct Suriconf {
     pub pcap_file: Option<PathBuf>,
     pub max_memory_usage: u64,
     pub max_cpu_usage_vec: Vec<u64>,
+    pub tmalloc: bool,
+    pub tmalloc_path: PathBuf,
 }
 
 impl Suriconf {
@@ -381,6 +383,14 @@ impl Suriconf {
             Err(String::from(
                 "Unable to parse path to IP or IP is not executable.",
             ))
+        }
+    }
+
+    pub fn find_tmalloc_file(&self) -> Result<(), String> {
+        if !self.tmalloc || self.tmalloc_path.is_file() {
+            Ok(())
+        } else {
+            Err(String::from("Unable to find the tmalloc library."))
         }
     }
 
@@ -439,6 +449,20 @@ impl Suriconf {
             None => self
                 .find_modules(suriconf_string)
                 .expect("Unable to parse modules."),
+        };
+
+        self.tmalloc = match args.tmalloc {
+            Some(tmalloc) => tmalloc,
+            None => self
+                .find_tmalloc(suriconf_string)
+                .expect("Unable to parse tmalloc."),
+        };
+
+        self.tmalloc_path = match &args.tmalloc_path {
+            Some(path) => path.clone(),
+            None => self
+                .find_tmalloc_path(suriconf_string)
+                .expect("Unable to parse path to the tmalloc library."),
         };
 
         self.suricata_bin = if let Some(Commands::Suricata {
@@ -673,6 +697,19 @@ impl Suriconf {
 
     pub fn find_preconf_time(&self, text: &Value) -> Option<u64> {
         text.get("preconf-time").and_then(|t| t.as_u64())
+    }
+
+    pub fn find_tmalloc(&self, text: &Value) -> Option<bool> {
+        text.get("tmalloc")
+            .and_then(|t| t.get("enabled"))
+            .and_then(|e| e.as_bool())
+    }
+
+    pub fn find_tmalloc_path(&self, text: &Value) -> Option<PathBuf> {
+        text.get("tmalloc")
+            .and_then(|t| t.get("path"))
+            .and_then(|p| p.as_str())
+            .map(|p| PathBuf::from(p))
     }
 
     pub fn find_analysis(&self, text: &Value) -> Option<Analysis> {

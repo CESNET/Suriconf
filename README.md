@@ -76,7 +76,8 @@ The entire configuration is defined in a YAML file, typically named `suriconf.ya
 | `socket` | Path to Suricata socket.                                                                                                                                                                                         |
 | `preconf-time` | Duration of the Suricata preconfiguration run.                                                                                                                                                                                              |
 | `analysis` | Analysis type: `dynamic` (multiple Suricata runs) or `static` (single Suricata run).                                                                                                                                                            |
-| `mode` | Output mode: `suggestion` (recommendations only) or `modify` (writes changes to Suricata configuration file).<br>Modify mode with `yaml_change`: `ask` (user confirms each change) or `force` (all detected changes are applied automatically).    | 
+| `tmalloc` | Run Suricata with the tcmalloc library preloaded (`LD_PRELOAD`): `enabled` (`true` / `false`) and `path` to the library. The library must be installed first, see [tcmalloc](https://docs.suricata.io/en/latest/performance/tcmalloc.html). |
+| `mode` | Output mode: `suggestion` (recommendations only) or `modify` (writes changes to Suricata configuration file). Modify mode with `yaml_change`: `ask` (user confirms each change) or `force` (all detected changes are applied automatically).    | 
 
 > [!WARNING]
 > - Flow threads module requires minimum 6 minutes (`preconf-time`).

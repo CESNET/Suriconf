@@ -276,8 +276,13 @@ fn spawn_suricata(
     vec_of_sur_cmd: &[OsString],
     options: &[String],
 ) -> Child {
-    let mut child = Command::new("sudo")
-        .arg("-n")
+    let mut command = Command::new("sudo");
+    command.arg("-n");
+    if suriconf.tmalloc {
+        command.arg(format!("LD_PRELOAD={}", suriconf.tmalloc_path.display()));
+    }
+
+    let mut child = command
         .arg(&suriconf.suricata_bin)
         .arg("-c")
         .arg(&logs.suri_configuration)
