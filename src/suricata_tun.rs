@@ -481,7 +481,7 @@ pub fn reserve_dpdk_hugepages(
         .hugepagesize
         .expect("Unable to get the hugepage size.");
 
-    log::info!("Hugepage size: {page_size}.");
+    log::info!("Hugepage size: {page_size} B.");
 
     let required = (required.ceil() as u64).div_ceil(page_size) * page_size;
     let hugepages_dir = if numa_node < 0 {
@@ -591,7 +591,7 @@ pub fn get_dpdk_auto_rx_descriptors(dpdk_testpmd: &str, interface: &str) -> Resu
 
     let nb_max = match stdout
         .lines()
-        .find_map(|line| line.split_once("Max possible number of RX descriptors per queue:"))
+        .find_map(|line| line.split_once("Max possible number of RXDs per queue:"))
         .and_then(|(_, value)| value.trim().parse::<u64>().ok())
     {
         Some(nb_max) if nb_max > 0 => nb_max,
