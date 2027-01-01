@@ -39,7 +39,7 @@ The following tools must be installed, and their paths must be accessible and sp
 
 | Tool | Version | Needed |
 |------|---------|--------|
-| Suricata | 9.0.0-dev (746bb48 2026-09-27), https://github.com/KEIAHNY/suricata/tree/ippair-host-defrag-reassembly-counters-feature-8438-v1  | always |
+| Suricata | 9.0.0-dev (746bb48 2026-09-27)  | always |
 | ethtool | 5.13 | `cpu_affinity` module |
 | ip | iproute2-6.8.0, libbpf 0.5.0 | `cpu_affinity` module with `af_packet` |
 | dpdk-hugepages.py | from the DPDK installation Suricata is built with | `cpu_affinity` module with `dpdk` |
