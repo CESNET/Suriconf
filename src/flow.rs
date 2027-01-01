@@ -38,7 +38,7 @@ impl Module for FlowModule {
             Keys::max_memory_usage,
             Keys::threads_stat,
             Keys::uptime,
-            Keys::pcap,
+            Keys::capture_mode,
             Keys::defrag_memcap,
             Keys::stream_memcap,
             Keys::reassembly_memcap,
@@ -110,12 +110,12 @@ impl Module for FlowModule {
                 self.get_suri_max_flow_active_stat(answers)
             );
         }
-        let pcap = answers
+        let capture_mode = answers
             .iter()
-            .find(|a| a.key == &Keys::pcap)
-            .and_then(|a| a.value.as_bool())
-            .expect("Unable to get pcap.");
-        let min_slope = if pcap {
+            .find(|a| a.key == &Keys::capture_mode)
+            .and_then(|a| a.value.as_str())
+            .expect("Unable to get capture_mode.");
+        let min_slope = if capture_mode == "pcap" {
             // TODO, there is no estimation
             MANAGER_SLOPE
         } else {

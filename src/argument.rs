@@ -73,6 +73,18 @@ pub enum Commands {
         #[clap(short = 'p', long)]
         ip_bin: Option<PathBuf>,
 
+        /// dpdk-hugepages path to bin
+        #[clap(short = 'd', long)]
+        dpdk_hugepages_bin: Option<PathBuf>,
+
+        /// dpdk-testpmd path to bin
+        #[clap(short = 'D', long)]
+        dpdk_testpmd_bin: Option<PathBuf>,
+
+        /// Testing: clear all hugepages (all sizes, also of other applications) and remount hugetlbfs before the DPDK reservation
+        #[clap(short = 'r', long)]
+        dpdk_hugepages_reset: bool,
+
         /// Change path to logs
         #[clap(short = 'l', long)]
         path_to_logs: Option<PathBuf>,

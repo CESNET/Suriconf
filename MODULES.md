@@ -65,7 +65,7 @@ This step runs before the Preconfiguration stage. It edits the provided Suricata
 - one core for the flow recycler thread and one core for the flow manager thread (if Flow thread module is enabled),
 - all remaining cores for worker threads (if CPU affinity module is enabled).
 
-It always sets the runmode to `workers` and enables `set-cpu-affinity`. If the CPU affinity module is enabled, it also configures the AF_PACKET interface and creates the NIC setup script. The core assignment here is similar to the one in the CPU affinity module, but it does not take NUMA locality into account. The final core assignment, including NUMA locality, is determined later by the CPU affinity module.
+It enables `set-cpu-affinity` when the Flow threads or CPU affinity module is enabled, and sets the runmode to `workers` when the CPU affinity module is enabled. If the CPU affinity module is enabled, it also configures the AF_PACKET or DPDK interface and creates the NIC setup script. With the CPU affinity module disabled, the user is responsible for the AF_PACKET or DPDK section and, in the DPDK mode, for the hugepages. The core assignment here is similar to the one in the CPU affinity module, but it does not take NUMA locality into account. The final core assignment, including NUMA locality, is determined later by the CPU affinity module.
 
 If the Hyperscan rules module is enabled and Suricata is built with Hyperscan support, this step adjusts the rule matching settings so that Suricata uses Hyperscan in the best configuration.
 
@@ -103,18 +103,31 @@ During the preconfiguration run, Suricata workers use logical cores that are spe
 **Responsibilities**
 
 - Detects which network interface is associated with each NUMA node and attempts to use CPU cores from the corresponding node to take advantage of NUMA locality.
-- Uses the `ethtool` tool to configure RSS (Receive Side Scaling) and AF_PACKET affinity.
-- Assigns the appropriate IRQs to each core (each core is assigned to a single RSS queue).
-- Disables hardware offloading features.
-- If there are fewer RSS queues than worker threads, the number of workers is reduced to match the number of RSS queues.
+- If there are fewer RSS queues than worker threads, the number of workers is reduced to match the number of RSS queues. 
+- AF_PACKET:
+  - Uses the `ethtool` tool to configure RSS (Receive Side Scaling) and AF_PACKET affinity.
+  - Assigns the appropriate IRQs to each core (each core is assigned to a single RSS queue).
+  - Disables irqbalance and hardware offloading features.
+  - Sets `threads` of the AF_PACKET interface.
+- DPDK:
+  - Turns off Ethernet flow control on the mlx5 netdev.
+  - Sets `threads` of the DPDK interface.
+  - Reserves hugepages for the new number of workers (written to `nic_setup.sh`).
 
 **Drop rate estimation**
 
 The module calculates the packet drop rate using the formula:
 ```
-drop_rate = capture.kernel_drops / (capture.kernel_packets + capture.kernel_drops) * 100
+AF_PACKET: drop_rate = capture.kernel_drops / (capture.kernel_packets + capture.kernel_drops) * 100
+DPDK:      drop_rate = (capture.dpdk.imissed + capture.dpdk.no_mbufs) / capture.packets * 100
 ```
-If the drop rate exceeds 1%, the configuration is marked as unsuccessful.
+If the drop rate exceeds 1%, the configuration is marked as unsuccessful. The counters are summed over all worker threads.
+
+In the DPDK mode:
+- `capture.dpdk.imissed` – the NIC dropped packets because the RX queues were full (the workers do not keep up with reading the RX descriptors).
+- `capture.dpdk.no_mbufs` – the mempool ran out of mbufs (the workers do not release the packets fast enough).
+- `capture.packets` of the RX queue 0 worker already contains the drops of the whole port.
+- `capture.dpdk.ierrors` (incorrect packets, e.g. CRC) do not depend on the number of cores. They are not counted in the drop rate, Suriconf only logs a warning.
 
 **CPU cores estimation**
 
@@ -127,8 +140,8 @@ where:
 - `decoder.pkts` – successfully decoded packets per worker thread (**averaged** across all measurements and worker cores).
 - `capture.kernel_packets` – packets captured from kernel.
 - `capture.kernel_drops` – packets dropped by kernel.
-- total_kernel_packets = `capture.kernel_packets` + `capture.kernel_drops` (**maximum** value observed during preconfiguration).
-- cpu_usage – per-thread CPU consumption (**averaged** across all measurements).
+- total_kernel_packets = `capture.kernel_packets` + `capture.kernel_drops` (**maximum** value observed during preconfiguration). In the DPDK mode, `capture.packets` is used, it already contains the drops.
+- cpu_usage – per-thread CPU consumption (**averaged** across all measurements). Samples up to 1.0 % are skipped (idle core, e.g. before the workers start). In the DPDK mode, `interrupt-mode: true` is needed, otherwise the polling workers always show 100 %.
 - **0.50** - the target 50% CPU utilization per core (conservative threshold).
 - **1.5** - the safety multiplier to account for uneven traffic distribution.
 
@@ -220,7 +233,7 @@ The maximum packet_overhead across all samples is used.
 
 **Default values**
 
-These default values are used when the maximum number of active objects does not exceed the active limit threshold. The default hash table size, max TCP active sessions, and segments is 512, the default preallocation is 256 objects, and the default maximum number of fragments per packet is 4. The default packet size is 1500 (the MTU).
+These default values are used when the maximum number of active objects does not exceed the active limit threshold. The default hash table size, max TCP active sessions, and segments is 512, the default preallocation is 256 objects, and the default maximum number of fragments per packet is 4. The default packet size is 1514 (the MTU).
 
 ### Flow
 
