@@ -18,6 +18,8 @@ Suriconf is an automated configuration assistant for [Suricata](https://github.c
     - [Configuration overview](#configuration-overview)
     - [Modules](#modules)
     - [Variables](#variables)
+    - [Pcap capture mode](#pcap-capture-mode)
+    - [DPDK capture mode](#dpdk-capture-mode)
   - [Usage](#usage)
   - [Output](#output)
 ---
@@ -35,11 +37,13 @@ Suriconf is an automated configuration assistant for [Suricata](https://github.c
 
 The following tools must be installed, and their paths must be accessible and specified in the configuration file.
 
-| Tool | Version |
-|------|---------|
-| Suricata | 9.0.0-dev (746bb48 2026-09-27), https://github.com/KEIAHNY/suricata/tree/ippair-host-defrag-reassembly-counters-feature-8438-v1  |
-| ethtool | 5.13 |
-| ip | iproute2-6.8.0, libbpf 0.5.0 |
+| Tool | Version | Needed |
+|------|---------|--------|
+| Suricata | 9.0.0-dev (746bb48 2026-09-27), https://github.com/KEIAHNY/suricata/tree/ippair-host-defrag-reassembly-counters-feature-8438-v1  | always |
+| ethtool | 5.13 | `cpu_affinity` module |
+| ip | iproute2-6.8.0, libbpf 0.5.0 | `cpu_affinity` module with `af_packet` |
+| dpdk-hugepages.py | from the DPDK installation Suricata is built with | `cpu_affinity` module with `dpdk` |
+| dpdk-testpmd | from the DPDK installation Suricata is built with | `cpu_affinity` module with `dpdk` |
 
 ### System 
 
@@ -51,6 +55,8 @@ Check the NUMA node of the interface:
 
 ```bash
 cat /sys/class/net/eth0/device/numa_node
+# dpdk capture mode, PCI address of the interface
+cat /sys/bus/pci/devices/0000:5e:00.1/numa_node
 ```
 
 A value of 0, 1, ... is the NUMA node number. -1 means the system reports no NUMA node for the interface (for example on a single-node machine or with a virtual NIC). Suriconf then ignores NUMA when assigning CPUs and logs a warning.
@@ -71,6 +77,7 @@ The entire configuration is defined in a YAML file, typically named `suriconf.ya
 | Parameter | Description                                                                                                                                                                                                                                      |
 |-----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `suri-configuration` | Path to the default Suricata configuration file.                                                                                                                                                                                      |
+| `suricata-bin`, `ethtool-bin`, `ip-bin`, `dpdk-hugepages-bin`, `dpdk-testpmd-bin` | Paths to the required binaries, see [Required binaries](#required-binaries). A binary that is not needed for the chosen modules and capture mode can be left out. |
 | `log-dir` | Directory for Suricata logs (requires read/write permissions).                                                                                                                                                                                   |
 | `res-dir` | Directory for configuration results: `suricata_result.yaml`, `nic_setup.sh` (must already exist, requires read/write permissions).                                                                                                               |
 | `socket` | Path to Suricata socket.                                                                                                                                                                                         |
@@ -104,8 +111,8 @@ The `variables` section defines runtime and hardware settings.
 
 | Setting              | Description                                            |
 |----------------------|--------------------------------------------------------|
-| `interface`          | Network interface used by Suricata.                    |
-| `capture_mode`       | `af_packet` or `pcap` (DPDK is not supported yet).     |
+| `interface`          | Network interface used by Suricata. PCI address of the NIC port in the `dpdk` mode, e.g. `0000:5e:00.1`. |
+| `capture_mode`       | `af_packet`, `dpdk` or `pcap`.                         |
 | `pcap_file`          | Pcap file or directory to read (`pcap` mode only).     |
 | `max_memory_usage`   | Maximum memory usage limit for Suricata configuration. |
 | `max_cpu_usage_vec`  | Logical cores for Suricata configuration.              |
@@ -123,7 +130,16 @@ With `capture_mode: pcap`, Suriconf reads `pcap_file` instead of live traffic. T
 - Suricata uses exactly one worker thread, and it stops when the pcap is read. `preconf-time` is not used.
 - Only the `flow`, `memory_usage` and `hyperscan_rules` modules are supported. Suriconf stops with an error if `flow_threads` or `cpu_affinity` is enabled.
 - `max_cpu_usage_vec` is not used. An invalid or missing value only logs a warning.
-- CPU and NIC statistics are not sampled. The flow module cannot measure the flow manager, so it uses a fixed slope (see [MODULES.md](MODULES.md#flow)).
+
+### DPDK capture mode
+
+With `capture_mode: dpdk`, Suricata reads packets from the NIC through DPDK. Suriconf configures the DPDK section, the NIC and hugepages only with the `cpu_affinity` module. With the module disabled, set up the DPDK section of the Suricata configuration file and the hugepages yourself, see [DPDK in Suricata](https://docs.suricata.io/en/latest/capture-hardware/dpdk.html) and [Suricata configuration file](https://docs.suricata.io/en/latest/configuration/suricata-yaml.html).
+
+> [!WARNING]
+> Version 1.1.0-dev.3 supports DPDK only on NVIDIA/Mellanox NICs with the `mlx5_core` driver (bifurcated driver, the port keeps its kernel network interface).
+
+> [!CAUTION]
+> For testing, `suriconf suricata --dpdk-hugepages-reset` also runs `--clear` and `--unmount`. It frees the hugepages of all sizes and unmounts hugetlbfs, also for other applications.
 
 ## Usage
 
@@ -173,7 +189,7 @@ cargo run -- -h
 > All Suriconf parameters must be passed after `--`.
 
 ## Output
-The expected output should be a successful configuration process that creates `suricata_result.yaml` and `nic_setup.sh`, both with the same timestamp. All outputs are written to the chosen directory.
+The expected output should be a successful configuration process that creates `suricata_result.yaml` and `nic_setup.sh`, both with the same timestamp. All outputs are written to the chosen directory. In the `dpdk` capture mode, `nic_setup.sh` also reserves the hugepages.
 
 > [!IMPORTANT]
 > Execute `nic_setup.sh` before running Suricata to apply network interface settings.
