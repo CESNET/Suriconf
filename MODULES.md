@@ -141,7 +141,7 @@ where:
 - `capture.kernel_packets` – packets captured from kernel.
 - `capture.kernel_drops` – packets dropped by kernel.
 - total_kernel_packets = `capture.kernel_packets` + `capture.kernel_drops` (**maximum** value observed during preconfiguration). In the DPDK mode, `capture.packets` is used, it already contains the drops.
-- cpu_usage – per-thread CPU consumption (**averaged** across all measurements). Samples up to 1.0 % are skipped (idle core, e.g. before the workers start). In the DPDK mode, `interrupt-mode: true` is needed, otherwise the polling workers always show 100 %.
+- cpu_usage – per-thread CPU consumption (**averaged** across all measurements). Samples up to 1.0 % are skipped (idle core, e.g. before the workers start). In the DPDK mode, `interrupt-mode: true` is needed, otherwise the polling workers always show 100 %. Suriconf enables it for the preconfiguration and sets it to `false` in the resulting Suricata configuration.
 - **0.50** - the target 50% CPU utilization per core (conservative threshold).
 - **1.5** - the safety multiplier to account for uneven traffic distribution.
 
