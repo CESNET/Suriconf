@@ -1173,7 +1173,11 @@ pub fn set_interface_section(
 
             eal_params.insert(
                 Value::String("allow".to_string()),
-                Value::Sequence(vec![Value::String(suriconf.interface.clone())]),
+                // TODO: temporary fix
+                Value::Sequence(vec![Value::String(format!(
+                    "{},txq_mem_algn=0",
+                    suriconf.interface
+                ))]),
             );
 
             let dpdk_interfaces = set_sequence_section(dpdk, "interfaces")
