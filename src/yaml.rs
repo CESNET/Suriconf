@@ -10,7 +10,7 @@ use crate::argument::{Args, Commands};
 use crate::structures::{Analysis, CaptureMode, CreatedLogs, Dir, Mode, Modules};
 use byte_unit::{Byte, UnitType};
 use is_executable::IsExecutable;
-use serde_yaml_ng::{Mapping, Value};
+use serde_yaml_ng::{Mapping, Sequence, Value};
 use std::fs;
 use std::fs::File;
 use std::fs::OpenOptions;
@@ -34,7 +34,7 @@ pub fn get_root_mapping(suricata_string: &mut Value) -> Result<&mut Mapping, Str
         .ok_or_else(|| String::from("Suricata configuration is not a mapping."))
 }
 
-pub fn set_section<'a>(
+pub fn set_mapping_section<'a>(
     parent: &'a mut Mapping,
     name: &str,
     keys: impl IntoIterator<Item = (&'static str, Value)>,
@@ -56,6 +56,63 @@ pub fn set_section<'a>(
         }
     }
     Ok(section)
+}
+
+pub fn set_sequence_section<'a>(
+    parent: &'a mut Mapping,
+    name: &str,
+) -> Result<&'a mut Sequence, String> {
+    let section = parent
+        .entry(Value::String(name.to_string()))
+        .or_insert(Value::Sequence(Sequence::new()));
+
+    if section.is_null() {
+        *section = Value::Sequence(Sequence::new());
+    }
+    section
+        .as_sequence_mut()
+        .ok_or_else(|| format!("The {name} section is not a sequence."))
+}
+
+pub fn set_interface_entry(
+    interfaces: &mut Sequence,
+    interface: &str,
+    threads: usize,
+    defaults: impl IntoIterator<Item = (&'static str, Value)>,
+) -> Result<(), String> {
+    let index = match interfaces
+        .iter()
+        .position(|intf| intf.get("interface").and_then(Value::as_str) == Some(interface))
+    {
+        Some(index) => index,
+        None => {
+            let mut new_mapping = Mapping::new();
+            new_mapping.insert(
+                Value::String("interface".to_string()),
+                Value::String(interface.to_string()),
+            );
+            interfaces.push(Value::Mapping(new_mapping));
+            interfaces.len() - 1
+        }
+    };
+
+    let entry = interfaces[index]
+        .as_mapping_mut()
+        .ok_or_else(|| format!("The {interface} interface entry is not a mapping."))?;
+
+    entry.insert(
+        Value::String("threads".to_string()),
+        Value::Number(threads.into()),
+    );
+
+    for (key, value) in defaults {
+        if let Some(old) = entry.insert(Value::String(key.to_string()), value.clone())
+            && old != value
+        {
+            log::warn!("Interface {interface}: {key} {old:?} overwritten to {value:?}.");
+        }
+    }
+    Ok(())
 }
 
 pub fn open_yaml_with_comments(_file: &PathBuf) {
@@ -337,8 +394,11 @@ pub fn check_enable_stats_log(suricata_string: &mut Value) -> Result<(), String>
 pub struct Suriconf {
     pub suri_configuration: PathBuf,
     pub suricata_bin: PathBuf,
-    pub ethtool_bin: PathBuf,
-    pub ip_bin: PathBuf,
+    pub ethtool_bin: Option<PathBuf>,
+    pub ip_bin: Option<PathBuf>,
+    pub dpdk_hugepages_bin: Option<PathBuf>,
+    pub dpdk_testpmd_bin: Option<PathBuf>,
+    pub dpdk_hugepages_reset: bool,
     pub log_dir: PathBuf,
     pub res_dir: PathBuf,
     pub socket: PathBuf,
@@ -352,7 +412,7 @@ pub struct Suriconf {
     pub max_memory_usage: u64,
     pub max_cpu_usage_vec: Vec<u64>,
     pub tmalloc: bool,
-    pub tmalloc_path: PathBuf,
+    pub tmalloc_path: Option<PathBuf>,
 }
 
 impl Suriconf {
@@ -367,30 +427,130 @@ impl Suriconf {
     }
 
     pub fn find_ethtool_executable_file(&self) -> Result<(), String> {
-        if self.ethtool_bin.is_executable() {
-            Ok(())
-        } else {
-            Err(String::from(
+        if !self.modules.contains(&Modules::CpuAffinity) {
+            return Ok(());
+        }
+
+        match &self.ethtool_bin {
+            Some(path) if path.is_executable() => Ok(()),
+            Some(_) => Err(String::from(
                 "Unable to parse path to Ethtool or Ethtool is not executable.",
-            ))
+            )),
+            None => Err(String::from("The cpu_affinity module needs Ethtool.")),
         }
     }
 
     pub fn find_ip_executable_file(&self) -> Result<(), String> {
-        if self.ip_bin.is_executable() {
-            Ok(())
-        } else {
-            Err(String::from(
+        if !self.modules.contains(&Modules::CpuAffinity)
+            || self.capture_mode != CaptureMode::AF_PACKET
+        {
+            return Ok(());
+        }
+
+        match &self.ip_bin {
+            Some(path) if path.is_executable() => Ok(()),
+            Some(_) => Err(String::from(
                 "Unable to parse path to IP or IP is not executable.",
-            ))
+            )),
+            None => Err(String::from("The af_packet capture mode needs IP tool.")),
+        }
+    }
+
+    pub fn find_dpdk_hugepages_executable_file(&self) -> Result<(), String> {
+        if !self.modules.contains(&Modules::CpuAffinity) || self.capture_mode != CaptureMode::DPDK {
+            return Ok(());
+        }
+
+        match &self.dpdk_hugepages_bin {
+            Some(path) if path.is_executable() => Ok(()),
+            Some(_) => Err(String::from(
+                "Unable to parse path to dpdk-hugepages.py or dpdk-hugepages.py is not executable.",
+            )),
+            None => Err(String::from(
+                "The dpdk capture mode needs dpdk-hugepages tool.",
+            )),
+        }
+    }
+
+    pub fn check_dpdk_device(&self) -> Result<(), String> {
+        if !self.modules.contains(&Modules::CpuAffinity) || self.capture_mode != CaptureMode::DPDK {
+            return Ok(());
+        }
+
+        let device = PathBuf::from(format!("/sys/bus/pci/devices/{}", self.interface));
+        if !device.exists() {
+            return match fs::read_link(format!("/sys/class/net/{}/device", self.interface)) {
+                Ok(pci) => Err(format!(
+                    "The dpdk capture mode needs the PCI address of the interface, use {} instead of {}.",
+                    pci.file_name()
+                        .expect("Unable to get PCI address of the interface.")
+                        .to_string_lossy(),
+                    self.interface
+                )),
+                Err(_) => Err(format!(
+                    "DPDK interface {} is not a PCI address of an existing device.",
+                    self.interface
+                )),
+            };
+        }
+
+        let driver = match fs::read_link(device.join("driver")) {
+            Ok(driver) => driver
+                .file_name()
+                .expect("Unable to get driver name of the PCI device.")
+                .to_string_lossy()
+                .to_string(),
+            Err(_) => {
+                return Err(format!(
+                    "DPDK interface {} is not bound to any driver.",
+                    self.interface
+                ));
+            }
+        };
+
+        if driver != "mlx5_core" {
+            return Err(format!(
+                "DPDK interface {} uses driver {driver}, the dpdk capture mode supports only mlx5_core.",
+                self.interface
+            ));
+        }
+
+        match fs::read_dir(device.join("net")).map(|mut netdevs| netdevs.next()) {
+            Ok(Some(_)) => Ok(()),
+            _ => Err(format!(
+                "DPDK interface {} has no kernel network interface (netdev), the dpdk capture mode needs it for ethtool.",
+                self.interface
+            )),
+        }
+    }
+
+    pub fn find_dpdk_testpmd_executable_file(&self) -> Result<(), String> {
+        if !self.modules.contains(&Modules::CpuAffinity) || self.capture_mode != CaptureMode::DPDK {
+            return Ok(());
+        }
+
+        match &self.dpdk_testpmd_bin {
+            Some(path) if path.is_executable() => Ok(()),
+            Some(_) => Err(String::from(
+                "Unable to parse path to dpdk-testpmd or dpdk-testpmd is not executable.",
+            )),
+            None => Err(String::from(
+                "The dpdk capture mode needs dpdk-testpmd tool.",
+            )),
         }
     }
 
     pub fn find_tmalloc_file(&self) -> Result<(), String> {
-        if !self.tmalloc || self.tmalloc_path.is_file() {
-            Ok(())
-        } else {
-            Err(String::from("Unable to find the tmalloc library."))
+        if !self.tmalloc {
+            return Ok(());
+        }
+
+        match &self.tmalloc_path {
+            Some(path) if path.is_file() => Ok(()),
+            Some(_) => Err(String::from("Unable to find the tmalloc library.")),
+            None => Err(String::from(
+                "Enabled tmalloc needs the path to the tmalloc library.",
+            )),
         }
     }
 
@@ -459,10 +619,8 @@ impl Suriconf {
         };
 
         self.tmalloc_path = match &args.tmalloc_path {
-            Some(path) => path.clone(),
-            None => self
-                .find_tmalloc_path(suriconf_string)
-                .expect("Unable to parse path to the tmalloc library."),
+            Some(path) => Some(path.clone()),
+            None => self.find_tmalloc_path(suriconf_string),
         };
 
         self.suricata_bin = if let Some(Commands::Suricata {
@@ -481,20 +639,48 @@ impl Suriconf {
             ..
         }) = &args.cmd
         {
-            p.clone()
+            Some(p.clone())
         } else {
             self.find_ethtool_bin(suriconf_string)
-                .expect("Unable to parse path to Ethtool binary file.")
         };
 
         self.ip_bin = if let Some(Commands::Suricata {
             ip_bin: Some(p), ..
         }) = &args.cmd
         {
-            p.clone()
+            Some(p.clone())
         } else {
             self.find_ip_bin(suriconf_string)
-                .expect("Unable to parse path to IP binary file.")
+        };
+
+        self.dpdk_hugepages_bin = if let Some(Commands::Suricata {
+            dpdk_hugepages_bin: Some(p),
+            ..
+        }) = &args.cmd
+        {
+            Some(p.clone())
+        } else {
+            self.find_dpdk_hugepages_bin(suriconf_string)
+        };
+
+        self.dpdk_testpmd_bin = if let Some(Commands::Suricata {
+            dpdk_testpmd_bin: Some(p),
+            ..
+        }) = &args.cmd
+        {
+            Some(p.clone())
+        } else {
+            self.find_dpdk_testpmd_bin(suriconf_string)
+        };
+
+        self.dpdk_hugepages_reset = if let Some(Commands::Suricata {
+            dpdk_hugepages_reset: true,
+            ..
+        }) = &args.cmd
+        {
+            true
+        } else {
+            false
         };
 
         self.log_dir = if let Some(Commands::Suricata {
@@ -673,6 +859,18 @@ impl Suriconf {
 
     pub fn find_ip_bin(&self, text: &Value) -> Option<PathBuf> {
         text.get("ip-bin")
+            .and_then(|c| c.as_str())
+            .map(|c| PathBuf::from(c))
+    }
+
+    pub fn find_dpdk_hugepages_bin(&self, text: &Value) -> Option<PathBuf> {
+        text.get("dpdk-hugepages-bin")
+            .and_then(|c| c.as_str())
+            .map(|c| PathBuf::from(c))
+    }
+
+    pub fn find_dpdk_testpmd_bin(&self, text: &Value) -> Option<PathBuf> {
+        text.get("dpdk-testpmd-bin")
             .and_then(|c| c.as_str())
             .map(|c| PathBuf::from(c))
     }

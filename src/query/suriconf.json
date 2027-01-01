@@ -9,9 +9,6 @@
     "interface": {
       "path_to_value": "/variables/interface"
     },
-    "capture_mode": {
-      "path_to_value": "/variables/capture_mode"
-    },
     "ethtool" : {
       "path_to_value": "/ethtool-bin"
     },

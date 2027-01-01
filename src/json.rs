@@ -6,7 +6,9 @@ SPDX-License-Identifier: BSD-3-Clause
 This file represents a json parser.
 */
 
-use crate::structures::{AppLayerProtocols, CreatedLogs, SystemVar, Thread, TrasportProtocols};
+use crate::structures::{
+    AppLayerProtocols, CaptureMode, CreatedLogs, SystemVar, Thread, TrasportProtocols,
+};
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::Serialize;
 use serde_json::{Deserializer, Value};
@@ -100,7 +102,10 @@ pub struct Preconfiguration {
     cpu: CpuStructure,
     memcap_pressure: Vec<u64>,
     memcap_pressure_max: Vec<u64>,
-    pub pcap: bool,
+    pub capture_mode: CaptureMode,
+    pub dpdk_hugepages_bin: Option<PathBuf>,
+    pub dpdk_testpmd_bin: Option<PathBuf>,
+    pub dpdk_hugepages_reset: bool,
 }
 #[derive(Serialize, Debug, Default)]
 pub struct FlowStructure {
@@ -162,6 +167,15 @@ pub struct CpuStructure {
     capture_kernel_drops: Vec<CpuThread>,
     capture_errors: Vec<CpuThread>,
     capture_kernel_packets: Vec<CpuThread>,
+    capture_packets: Vec<CpuThread>,
+    capture_rx_errors: Vec<CpuThread>,
+    capture_tx_errors: Vec<CpuThread>,
+    capture_dpdk_imissed: Vec<CpuThread>,
+    capture_dpdk_no_mbufs: Vec<CpuThread>,
+    capture_dpdk_ierrors: Vec<CpuThread>,
+    capture_dpdk_segmented_drops: Vec<CpuThread>,
+    capture_dpdk_segmented_too_large: Vec<CpuThread>,
+    capture_dpdk_shared_mbuf_drops: Vec<CpuThread>,
     decoder_pkts: Vec<CpuThread>,
     decoder_invalid: Vec<CpuThread>,
 }
@@ -366,8 +380,8 @@ impl Preconfiguration {
                     if let None = self.find_defrag_tracker_hard_reuse(&value) {
                         return Err(Box::from("Unable to parse defrag_tracker_hard_reuse."));
                     }
-                    //  TODO
-                    if !self.pcap {
+
+                    if self.capture_mode == CaptureMode::AF_PACKET {
                         if let None = self.find_capture_kernel_drops(&value) {
                             return Err(Box::from("Unable to parse capture_kernel_drops."));
                         }
@@ -378,6 +392,48 @@ impl Preconfiguration {
 
                         if let None = self.find_capture_kernel_packets(&value) {
                             return Err(Box::from("Unable to parse capture_kernel_packets."));
+                        }
+                    }
+
+                    if self.capture_mode == CaptureMode::DPDK {
+                        if let None = self.find_capture_packets(&value) {
+                            return Err(Box::from("Unable to parse capture_packets."));
+                        }
+
+                        if let None = self.find_capture_rx_errors(&value) {
+                            return Err(Box::from("Unable to parse capture_rx_errors."));
+                        }
+
+                        if let None = self.find_capture_tx_errors(&value) {
+                            return Err(Box::from("Unable to parse capture_tx_errors."));
+                        }
+
+                        if let None = self.find_capture_dpdk_imissed(&value) {
+                            return Err(Box::from("Unable to parse capture_dpdk_imissed."));
+                        }
+
+                        if let None = self.find_capture_dpdk_no_mbufs(&value) {
+                            return Err(Box::from("Unable to parse capture_dpdk_no_mbufs."));
+                        }
+
+                        if let None = self.find_capture_dpdk_ierrors(&value) {
+                            return Err(Box::from("Unable to parse capture_dpdk_ierrors."));
+                        }
+
+                        if let None = self.find_capture_dpdk_segmented_drops(&value) {
+                            return Err(Box::from("Unable to parse capture_dpdk_segmented_drops."));
+                        }
+
+                        if let None = self.find_capture_dpdk_segmented_too_large(&value) {
+                            return Err(Box::from(
+                                "Unable to parse capture_dpdk_segmented_too_large.",
+                            ));
+                        }
+
+                        if let None = self.find_capture_dpdk_shared_mbuf_drops(&value) {
+                            return Err(Box::from(
+                                "Unable to parse capture_dpdk_shared_mbuf_drops.",
+                            ));
                         }
                     }
 
@@ -825,6 +881,283 @@ impl Preconfiguration {
                 found_thread.value.push(value)
             } else {
                 self.cpu.capture_kernel_packets.push(CpuThread {
+                    name: name.to_string(),
+                    value: vec![value],
+                })
+            }
+        }
+        Some(())
+    }
+
+    // TODO the worker of queue 0 also counts the port-wide drops (imissed + ierrors + no_mbufs) in capture.packets
+    pub fn find_capture_packets(&mut self, stats: &Value) -> Option<()> {
+        let threads = stats
+            .get("stats")
+            .and_then(|h| h.get("threads"))?
+            .as_object()?;
+        for (name, value) in threads {
+            if !name.starts_with("W") {
+                continue;
+            }
+            let value = value
+                .get("capture")
+                .and_then(|h| h.get("packets"))?
+                .as_u64()?;
+            if let Some(found_thread) = self
+                .cpu
+                .capture_packets
+                .iter_mut()
+                .find(|t| &t.name == name)
+            {
+                found_thread.value.push(value)
+            } else {
+                self.cpu.capture_packets.push(CpuThread {
+                    name: name.to_string(),
+                    value: vec![value],
+                })
+            }
+        }
+        Some(())
+    }
+
+    pub fn find_capture_rx_errors(&mut self, stats: &Value) -> Option<()> {
+        let threads = stats
+            .get("stats")
+            .and_then(|h| h.get("threads"))?
+            .as_object()?;
+        for (name, value) in threads {
+            if !name.starts_with("W") {
+                continue;
+            }
+            let value = value
+                .get("capture")
+                .and_then(|h| h.get("rx_errors"))?
+                .as_u64()?;
+            if let Some(found_thread) = self
+                .cpu
+                .capture_rx_errors
+                .iter_mut()
+                .find(|t| &t.name == name)
+            {
+                found_thread.value.push(value)
+            } else {
+                self.cpu.capture_rx_errors.push(CpuThread {
+                    name: name.to_string(),
+                    value: vec![value],
+                })
+            }
+        }
+        Some(())
+    }
+
+    pub fn find_capture_tx_errors(&mut self, stats: &Value) -> Option<()> {
+        let threads = stats
+            .get("stats")
+            .and_then(|h| h.get("threads"))?
+            .as_object()?;
+        for (name, value) in threads {
+            if !name.starts_with("W") {
+                continue;
+            }
+            let value = value
+                .get("capture")
+                .and_then(|h| h.get("tx_errors"))?
+                .as_u64()?;
+            if let Some(found_thread) = self
+                .cpu
+                .capture_tx_errors
+                .iter_mut()
+                .find(|t| &t.name == name)
+            {
+                found_thread.value.push(value)
+            } else {
+                self.cpu.capture_tx_errors.push(CpuThread {
+                    name: name.to_string(),
+                    value: vec![value],
+                })
+            }
+        }
+        Some(())
+    }
+
+    pub fn find_capture_dpdk_imissed(&mut self, stats: &Value) -> Option<()> {
+        let threads = stats
+            .get("stats")
+            .and_then(|h| h.get("threads"))?
+            .as_object()?;
+        for (name, value) in threads {
+            if !name.starts_with("W") {
+                continue;
+            }
+            let value = value
+                .get("capture")
+                .and_then(|h| h.get("dpdk"))
+                .and_then(|h| h.get("imissed"))?
+                .as_u64()?;
+            if let Some(found_thread) = self
+                .cpu
+                .capture_dpdk_imissed
+                .iter_mut()
+                .find(|t| &t.name == name)
+            {
+                found_thread.value.push(value)
+            } else {
+                self.cpu.capture_dpdk_imissed.push(CpuThread {
+                    name: name.to_string(),
+                    value: vec![value],
+                })
+            }
+        }
+        Some(())
+    }
+
+    pub fn find_capture_dpdk_no_mbufs(&mut self, stats: &Value) -> Option<()> {
+        let threads = stats
+            .get("stats")
+            .and_then(|h| h.get("threads"))?
+            .as_object()?;
+        for (name, value) in threads {
+            if !name.starts_with("W") {
+                continue;
+            }
+            let value = value
+                .get("capture")
+                .and_then(|h| h.get("dpdk"))
+                .and_then(|h| h.get("no_mbufs"))?
+                .as_u64()?;
+            if let Some(found_thread) = self
+                .cpu
+                .capture_dpdk_no_mbufs
+                .iter_mut()
+                .find(|t| &t.name == name)
+            {
+                found_thread.value.push(value)
+            } else {
+                self.cpu.capture_dpdk_no_mbufs.push(CpuThread {
+                    name: name.to_string(),
+                    value: vec![value],
+                })
+            }
+        }
+        Some(())
+    }
+
+    pub fn find_capture_dpdk_ierrors(&mut self, stats: &Value) -> Option<()> {
+        let threads = stats
+            .get("stats")
+            .and_then(|h| h.get("threads"))?
+            .as_object()?;
+        for (name, value) in threads {
+            if !name.starts_with("W") {
+                continue;
+            }
+            let value = value
+                .get("capture")
+                .and_then(|h| h.get("dpdk"))
+                .and_then(|h| h.get("ierrors"))?
+                .as_u64()?;
+            if let Some(found_thread) = self
+                .cpu
+                .capture_dpdk_ierrors
+                .iter_mut()
+                .find(|t| &t.name == name)
+            {
+                found_thread.value.push(value)
+            } else {
+                self.cpu.capture_dpdk_ierrors.push(CpuThread {
+                    name: name.to_string(),
+                    value: vec![value],
+                })
+            }
+        }
+        Some(())
+    }
+
+    pub fn find_capture_dpdk_segmented_drops(&mut self, stats: &Value) -> Option<()> {
+        let threads = stats
+            .get("stats")
+            .and_then(|h| h.get("threads"))?
+            .as_object()?;
+        for (name, value) in threads {
+            if !name.starts_with("W") {
+                continue;
+            }
+            let value = value
+                .get("capture")
+                .and_then(|h| h.get("dpdk"))
+                .and_then(|h| h.get("segmented_drops"))?
+                .as_u64()?;
+            if let Some(found_thread) = self
+                .cpu
+                .capture_dpdk_segmented_drops
+                .iter_mut()
+                .find(|t| &t.name == name)
+            {
+                found_thread.value.push(value)
+            } else {
+                self.cpu.capture_dpdk_segmented_drops.push(CpuThread {
+                    name: name.to_string(),
+                    value: vec![value],
+                })
+            }
+        }
+        Some(())
+    }
+
+    pub fn find_capture_dpdk_segmented_too_large(&mut self, stats: &Value) -> Option<()> {
+        let threads = stats
+            .get("stats")
+            .and_then(|h| h.get("threads"))?
+            .as_object()?;
+        for (name, value) in threads {
+            if !name.starts_with("W") {
+                continue;
+            }
+            let value = value
+                .get("capture")
+                .and_then(|h| h.get("dpdk"))
+                .and_then(|h| h.get("segmented_too_large"))?
+                .as_u64()?;
+            if let Some(found_thread) = self
+                .cpu
+                .capture_dpdk_segmented_too_large
+                .iter_mut()
+                .find(|t| &t.name == name)
+            {
+                found_thread.value.push(value)
+            } else {
+                self.cpu.capture_dpdk_segmented_too_large.push(CpuThread {
+                    name: name.to_string(),
+                    value: vec![value],
+                })
+            }
+        }
+        Some(())
+    }
+
+    pub fn find_capture_dpdk_shared_mbuf_drops(&mut self, stats: &Value) -> Option<()> {
+        let threads = stats
+            .get("stats")
+            .and_then(|h| h.get("threads"))?
+            .as_object()?;
+        for (name, value) in threads {
+            if !name.starts_with("W") {
+                continue;
+            }
+            let value = value
+                .get("capture")
+                .and_then(|h| h.get("dpdk"))
+                .and_then(|h| h.get("shared_mbuf_drops"))?
+                .as_u64()?;
+            if let Some(found_thread) = self
+                .cpu
+                .capture_dpdk_shared_mbuf_drops
+                .iter_mut()
+                .find(|t| &t.name == name)
+            {
+                found_thread.value.push(value)
+            } else {
+                self.cpu.capture_dpdk_shared_mbuf_drops.push(CpuThread {
                     name: name.to_string(),
                     value: vec![value],
                 })
