@@ -10,7 +10,9 @@ It invokes modules and stores their configurations.
 use crate::json::{
     find_in_json_with_path_mut, find_in_json_with_path_ref, json_to_value, open_json,
 };
-use crate::structures::{Answer, Change, FileNames, JsonVar, Keys, Modules, create_module};
+use crate::structures::{
+    Answer, CaptureMode, Change, FileNames, JsonVar, Keys, Modules, create_module,
+};
 use crate::yaml;
 use crate::yaml::Suriconf;
 use chrono::{DateTime, Utc};
@@ -361,6 +363,11 @@ impl Resources {
             );
         }
         self.disable_preconfiguration_logging(&mut jsons.suricata);
+        if self.suriconf_struct.capture_mode == CaptureMode::DPDK
+            && self.suriconf_struct.modules.contains(&Modules::CpuAffinity)
+        {
+            self.disable_dpdk_interrupt_mode(&mut jsons.suricata);
+        }
     }
 
     pub fn change_management_cpu_set(
@@ -412,6 +419,19 @@ impl Resources {
                 .map(|a| Value::Number(Number::from(*a)))
                 .collect()
         }
+    }
+
+    pub fn disable_dpdk_interrupt_mode(&self, file_value: &mut Value) {
+        file_value
+            .get_mut("dpdk")
+            .and_then(|d| d.get_mut("interfaces"))
+            .and_then(|i| i.as_array_mut())
+            .expect("Unable to get dpdk interfaces section.")
+            .iter_mut()
+            .find(|i| i["interface"] == self.suriconf_struct.interface.as_str())
+            .and_then(|i| i.as_object_mut())
+            .expect("Unable to find dpdk interface.")
+            .insert("interrupt-mode".to_string(), Value::Bool(false));
     }
 
     pub fn disable_preconfiguration_logging(&self, file_value: &mut Value) {
