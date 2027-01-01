@@ -66,7 +66,8 @@ impl Modules {
     }
 }
 
-#[derive(Debug, Clone, ValueEnum, Default, PartialEq)]
+#[derive(Debug, Clone, ValueEnum, Default, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum CaptureMode {
     DPDK,
     #[default]
@@ -259,16 +260,29 @@ pub enum Keys {
     defrag_tracker_hard_reuse,
     interface,
     capture_mode,
-    pcap,
     capture_kernel_drops,
     capture_errors,
     capture_kernel_packets,
+    capture_packets,
+    capture_rx_errors,
+    capture_tx_errors,
+    capture_dpdk_imissed,
+    capture_dpdk_no_mbufs,
+    capture_dpdk_ierrors,
+    capture_dpdk_segmented_drops,
+    capture_dpdk_segmented_too_large,
+    capture_dpdk_shared_mbuf_drops,
     decoder_pkts,
     decoder_invalid,
     ethtool,
     ip,
     ethtool_stat,
     af_packet_interface_threads,
+    dpdk_interface_threads,
+    dpdk_interface_mtu,
+    dpdk_hugepages_bin,
+    dpdk_testpmd_bin,
+    dpdk_hugepages_reset,
     res_dir,
 }
 
@@ -365,16 +379,29 @@ impl Keys {
             "defrag_tracker_hard_reuse" => Keys::defrag_tracker_hard_reuse,
             "interface" => Keys::interface,
             "capture_mode" => Keys::capture_mode,
-            "pcap" => Keys::pcap,
             "capture_kernel_drops" => Keys::capture_kernel_drops,
             "capture_errors" => Keys::capture_errors,
             "capture_kernel_packets" => Keys::capture_kernel_packets,
+            "capture_packets" => Keys::capture_packets,
+            "capture_rx_errors" => Keys::capture_rx_errors,
+            "capture_tx_errors" => Keys::capture_tx_errors,
+            "capture_dpdk_imissed" => Keys::capture_dpdk_imissed,
+            "capture_dpdk_no_mbufs" => Keys::capture_dpdk_no_mbufs,
+            "capture_dpdk_ierrors" => Keys::capture_dpdk_ierrors,
+            "capture_dpdk_segmented_drops" => Keys::capture_dpdk_segmented_drops,
+            "capture_dpdk_segmented_too_large" => Keys::capture_dpdk_segmented_too_large,
+            "capture_dpdk_shared_mbuf_drops" => Keys::capture_dpdk_shared_mbuf_drops,
             "decoder_pkts" => Keys::decoder_pkts,
             "decoder_invalid" => Keys::decoder_invalid,
             "ethtool" => Keys::ethtool,
             "ip" => Keys::ip,
             "ethtool_stat" => Keys::ethtool_stat,
             "af_packet_interface_threads" => Keys::af_packet_interface_threads,
+            "dpdk_interface_threads" => Keys::dpdk_interface_threads,
+            "dpdk_interface_mtu" => Keys::dpdk_interface_mtu,
+            "dpdk_hugepages_bin" => Keys::dpdk_hugepages_bin,
+            "dpdk_testpmd_bin" => Keys::dpdk_testpmd_bin,
+            "dpdk_hugepages_reset" => Keys::dpdk_hugepages_reset,
             "res-dir" => Keys::res_dir,
             _ => panic!("Unable to convert key string slice."),
         }

@@ -93,7 +93,14 @@ pub fn execute_suricata<'a>(
         let nic_usage_ticks = tick(Duration::from_secs(FLOW_WINDOW));
 
         let interface = suriconf.interface.clone();
-        let ethtool = suriconf.ethtool_bin.clone();
+
+        let ethtool = if suriconf.capture_mode == CaptureMode::AF_PACKET
+            && suriconf.modules.contains(&Modules::CpuAffinity)
+        {
+            suriconf.ethtool_bin.clone()
+        } else {
+            None
+        };
 
         let cpu_usage_thread = thread::spawn(move || {
             loop {
@@ -119,14 +126,18 @@ pub fn execute_suricata<'a>(
 
         let nic_thread = thread::spawn(move || {
             let interface_str = interface.as_str();
-            let ethtool_str = ethtool
-                .to_str()
-                .expect("Unable to get Ethtool path as str.");
+            let ethtool_str = ethtool.as_ref().map(|ethtool| {
+                ethtool
+                    .to_str()
+                    .expect("Unable to get Ethtool path as str.")
+            });
             loop {
                 select! {
                  recv(nic_usage_ticks) -> _ => {
-                        let mut sys = sys_thread2.lock().expect("Unable to lock SystemVar.");
-                        get_ethtool_stats(&mut sys, interface_str,ethtool_str)
+                        if let Some(ethtool_str) = ethtool_str {
+                            let mut sys = sys_thread2.lock().expect("Unable to lock SystemVar.");
+                            get_ethtool_stats(&mut sys, interface_str,ethtool_str)
+                        }
                 }
 
                 recv(ticks_thread2) -> _ => {
@@ -279,7 +290,11 @@ fn spawn_suricata(
     let mut command = Command::new("sudo");
     command.arg("-n");
     if suriconf.tmalloc {
-        command.arg(format!("LD_PRELOAD={}", suriconf.tmalloc_path.display()));
+        let tmalloc_path = suriconf
+            .tmalloc_path
+            .as_ref()
+            .expect("Unable to get path to the tmalloc library.");
+        command.arg(format!("LD_PRELOAD={}", tmalloc_path.display()));
     }
 
     let mut child = command
@@ -323,7 +338,7 @@ pub fn get_capture_mode(suriconf: &Suriconf, vec_of_sur_cmd: &mut Vec<OsString>)
             vec_of_sur_cmd.push(format!("--af-packet={}", suriconf.interface).into());
         }
         CaptureMode::DPDK => {
-            panic!("NOT IMPLEMENTED")
+            vec_of_sur_cmd.push("--dpdk".into());
         }
         CaptureMode::PCAP => {
             let pcap = suriconf

@@ -5,13 +5,14 @@ suriconf-version: 1.1.0-dev.3
 
 suri-configuration: suricata.yaml
 suricata-bin: /usr/bin/suricata
-ethtool-bin: /usr/sbin/ethtool
-ip-bin: /usr/sbin/ip
+ethtool-bin: /usr/sbin/ethtool # needed only for cpu_affinity module
+ip-bin: /usr/sbin/ip # needed only for af_packet capture mode with cpu_affinity module
+dpdk-hugepages-bin: /usr/bin/dpdk-hugepages # needed only for dpdk capture mode with cpu_affinity module
+dpdk-testpmd-bin: /usr/bin/dpdk-testpmd # needed only for dpdk capture mode with cpu_affinity module
 log-dir: /var/log/suricata/
 res-dir: /var/log/suricata/
 socket: /var/run/suricata/suricata-command.socket
-preconf-time: 360 # in seconds
-# 360 is minimum for flow_threads module
+preconf-time: 360 # 360 seconds is minimum for flow_threads module
 analysis: static # static/dynamic 
 tmalloc:
   enabled: true
@@ -41,8 +42,8 @@ modules:
     enabled: true
 
 variables:
-  interface: eth0
+  interface: eth0 # for dpdk, use the PCI address, e.g. 0000:5e:00.1
   capture_mode: af_packet # dpdk, pcap 
-  #pcap_file: traffic.pcap
+  #pcap_file: traffic.pcap # needed only for pcap 
   max_memory_usage: 1 GiB
   max_cpu_usage_vec: [0-5] # [all]

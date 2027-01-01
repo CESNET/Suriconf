@@ -8,7 +8,7 @@ This file tunes the rule matching part of the Suricata configuration.
 
 use crate::structures::Modules;
 use crate::suricata::build_info_supports;
-use crate::yaml::{Suriconf, get_root_mapping, set_section};
+use crate::yaml::{Suriconf, get_root_mapping, set_mapping_section};
 use serde_yaml_ng::Value;
 
 pub fn check_hyperscan(
@@ -56,7 +56,7 @@ pub fn check_hyperscan(
         }
     }
 
-    let detect = set_section(
+    let detect = set_mapping_section(
         root,
         "detect",
         [

@@ -220,7 +220,7 @@ The maximum packet_overhead across all samples is used.
 
 **Default values**
 
-These default values are used when the maximum number of active objects does not exceed the active limit threshold. The default hash table size, max TCP active sessions, and segments is 512, the default preallocation is 256 objects, and the default maximum number of fragments per packet is 4. The default packet size is 1500 (the MTU).
+These default values are used when the maximum number of active objects does not exceed the active limit threshold. The default hash table size, max TCP active sessions, and segments is 512, the default preallocation is 256 objects, and the default maximum number of fragments per packet is 4. The default packet size is 1514 (the MTU).
 
 ### Flow
 

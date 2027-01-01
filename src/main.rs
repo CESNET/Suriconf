@@ -15,7 +15,7 @@ use suriconf::argument::{Args, Commands};
 use suriconf::config_gen::init;
 use suriconf::json::Preconfiguration;
 use suriconf::query::Resources;
-use suriconf::structures::{CaptureMode, CreatedLogs, Dir, JsonVar, SuricataAgain};
+use suriconf::structures::{CreatedLogs, Dir, JsonVar, SuricataAgain};
 use suriconf::yaml::Suriconf;
 use suriconf::{rules, suricata, suricata_tun, yaml};
 
@@ -93,6 +93,21 @@ fn main() -> Result<()> {
         .context("Ip executable not found.")?;
 
     suriconf
+        .find_dpdk_hugepages_executable_file()
+        .map_err(anyhow::Error::msg)
+        .context("dpdk-hugepages.py executable not found.")?;
+
+    suriconf
+        .find_dpdk_testpmd_executable_file()
+        .map_err(anyhow::Error::msg)
+        .context("dpdk-testpmd executable not found.")?;
+
+    suriconf
+        .check_dpdk_device()
+        .map_err(anyhow::Error::msg)
+        .context("DPDK interface is not usable.")?; // TODO check also interface for af-packet
+
+    suriconf
         .find_tmalloc_file()
         .map_err(anyhow::Error::msg)
         .context("Tmalloc library not found.")?;
@@ -160,7 +175,10 @@ fn main() -> Result<()> {
 
     // PRECONFIGURATION
     let mut preconfiguration = Preconfiguration::new(sys, datetime);
-    preconfiguration.pcap = suriconf.capture_mode == CaptureMode::PCAP;
+    preconfiguration.capture_mode = suriconf.capture_mode.clone(); // TODO, somehow unify CLI and YAML
+    preconfiguration.dpdk_hugepages_bin = suriconf.dpdk_hugepages_bin.clone();
+    preconfiguration.dpdk_testpmd_bin = suriconf.dpdk_testpmd_bin.clone();
+    preconfiguration.dpdk_hugepages_reset = suriconf.dpdk_hugepages_reset;
     preconfiguration
         .create_preconfiguration_structure_and_save(&logs)
         .map_err(|e| anyhow!("{e}"))

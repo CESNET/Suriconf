@@ -32,7 +32,7 @@ const MIN_RUN: u64 = 360;
 const WINDOWS: u64 = 3;
 const ACTIVE_LIMIT: u64 = 512;
 const FRAGMENTS: f64 = 4.0;
-const MTU: u64 = 1500;
+const MTU: u64 = 1514;
 
 // Suricata structures
 const FLOW_BUCKET: f64 = 64.0; // 64B arch linux, arch:x86
