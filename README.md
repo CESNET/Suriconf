@@ -66,7 +66,7 @@ A value of 0, 1, ... is the NUMA node number. -1 means the system reports no NUM
 > [!WARNING]
 > Consider stream and reassembly memcap in Suricata configuration file. (host and IPpair memcap).
 
-Configure these with high values first. Suriconf will automatically reduce them if needed. This is necessary because Suriconf v1.1.0-dev.3 currently lacks dynamic memory reallocation between these pools. Once allocated, memory assigned to one memcap cannot be reassigned to another at runtime.
+Configure these with high values first. Suriconf will automatically reduce them if needed. This is necessary because Suriconf v1.1.0-dev.4 currently lacks dynamic memory reallocation between these pools. Once allocated, memory assigned to one memcap cannot be reassigned to another at runtime.
 
 ## Configuration
 
@@ -88,8 +88,8 @@ The entire configuration is defined in a YAML file, typically named `suriconf.ya
 
 > [!WARNING]
 > - Flow threads module requires minimum 6 minutes (`preconf-time`).
-> - Version 1.1.0-dev.3 supports only `static` analysis.
-> - Version 1.1.0-dev.3 supports only `modify` mode with `yaml_change: force`.
+> - Version 1.1.0-dev.4 supports only `static` analysis.
+> - Version 1.1.0-dev.4 supports only `modify` mode with `yaml_change: force`.
 
 
 ### Modules
@@ -136,7 +136,7 @@ With `capture_mode: pcap`, Suriconf reads `pcap_file` instead of live traffic. T
 With `capture_mode: dpdk`, Suricata reads packets from the NIC through DPDK. Suriconf configures the DPDK section, the NIC and hugepages only with the `cpu_affinity` module. With the module disabled, set up the DPDK section of the Suricata configuration file and the hugepages yourself, see [DPDK in Suricata](https://docs.suricata.io/en/latest/capture-hardware/dpdk.html) and [Suricata configuration file](https://docs.suricata.io/en/latest/configuration/suricata-yaml.html).
 
 > [!WARNING]
-> Version 1.1.0-dev.3 supports DPDK only on NVIDIA/Mellanox NICs with the `mlx5_core` driver (bifurcated driver, the port keeps its kernel network interface).
+> Version 1.1.0-dev.4 supports DPDK only on NVIDIA/Mellanox NICs with the `mlx5_core` driver (bifurcated driver, the port keeps its kernel network interface).
 
 > [!CAUTION]
 > For testing, `suriconf suricata --dpdk-hugepages-reset` also runs `--clear` and `--unmount`. It frees the hugepages of all sizes and unmounts hugetlbfs, also for other applications.
@@ -156,7 +156,7 @@ sudo grubby --update-kernel=ALL --args="isolcpus=2-4" && sudo reboot
 Install Suriconf: 
 
 ```bash
-cargo install suriconf@1.1.0-dev.3 
+cargo install suriconf@1.1.0-dev.4 
 ```
 
 To display available options, execute:
